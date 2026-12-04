@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import io
 import tarfile
+import threading
+import time
+from collections.abc import Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 
 from somantk.data.acquisition import (
@@ -73,3 +77,82 @@ def test_remote_tar_range_reader_skips_mp4_and_extracts_jsonl(tmp_path: Path) ->
     assert telemetry.selected_payload_bytes == len(b'{"run_id": "run1"}') + len(b'{"agents": {}}\n')
     assert (tmp_path / "out/run1.meta.json").exists()
     assert not (tmp_path / "out" / Path(long_mp4).name).exists()
+
+
+def test_http_200_rejected_before_reading_body() -> None:
+    body_read = False
+
+    class _ExplodingStream(httpx.SyncByteStream):
+        def __iter__(self) -> Iterator[bytes]:
+            nonlocal body_read
+            body_read = True
+            raise AssertionError("Body must never be read when server returns HTTP 200!")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_ExplodingStream(), headers={"content-length": "9999999"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    budget = TransferBudget(max_bytes=10_000)
+    reader = RemoteTarRangeReader(
+        url="https://example.test/shard.tar", budget=budget, client=client
+    )
+    reader.resolved_url = "https://example.test/shard.tar"
+
+    with pytest.raises(RuntimeError, match="Expected HTTP 206"):
+        reader.fetch_range(0, 511)
+
+    assert body_read is False
+    assert budget.transferred_bytes == 0
+    assert budget.in_flight_bytes == 0
+    client.close()
+
+
+def test_content_range_mismatch_rejected() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            206,
+            content=b"a" * 512,
+            headers={"content-range": "bytes 0-1023/2048", "content-length": "512"},
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    reader = RemoteTarRangeReader(
+        url="https://example.test/shard.tar",
+        budget=TransferBudget(max_bytes=10_000),
+        client=client,
+    )
+    reader.resolved_url = "https://example.test/shard.tar"
+
+    with pytest.raises(RuntimeError, match="Content-Range mismatch"):
+        reader.fetch_range(0, 511)
+    client.close()
+
+
+def test_atomic_in_flight_reservation_prevents_concurrent_overshoot() -> None:
+    budget = TransferBudget(max_bytes=1000)
+    barrier = threading.Barrier(2)
+    outcomes: list[str] = []
+    lock = threading.Lock()
+
+    def worker() -> None:
+        barrier.wait()
+        try:
+            with budget.atomic_reservation(600, "concurrent-test") as tracker:
+                time.sleep(0.02)
+                tracker["actual"] = 600
+            with lock:
+                outcomes.append("ok")
+        except BudgetExceededError:
+            with lock:
+                outcomes.append("rejected")
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+
+    assert sorted(outcomes) == ["ok", "rejected"]
+    assert budget.transferred_bytes == 600
+    assert budget.in_flight_bytes == 0

@@ -2,23 +2,29 @@
 
 Supports random-access TAR header jumping over uncompressed POSIX/ustar
 WebDataset `.tar` archives hosted on HTTP Range-capable CDNs (e.g. HF Hub),
-explicitly tracking:
-  - archive_total_bytes: full remote shard size
-  - network_bytes_transferred: actual bytes read over the network
-  - selected_payload_bytes: exact size of extracted target members
-  - peak_local_bytes: peak local disk footprint written during extraction
+with strict production safeguards:
+  - Requires HTTP 206 Partial Content for every Range request (rejects 200 OK
+    full-archive responses via streaming BEFORE reading the body).
+  - Validates `Content-Range` bounds and exact response byte length.
+  - Enforces atomic in-flight byte reservations across concurrent workers.
+  - Tracks per-reader `bytes_transferred` independently of shared ledgers.
+  - Settles and persists actual bytes received even on interrupted streams.
 """
 
 from __future__ import annotations
 
+import re
 import tarfile
+import threading
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
 from pydantic import BaseModel, Field
 
 DEFAULT_MAX_TRANSFER_BYTES = 6 * 1024**3  # Hard 6 GiB limit for Phase 1B smoke test
+CONTENT_RANGE_RE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$")
 
 
 class BudgetExceededError(RuntimeError):
@@ -55,37 +61,99 @@ class AcquisitionTelemetry(BaseModel):
 
 
 class TransferBudget:
-    """Hard byte-transfer budget guard."""
+    """Thread-safe hard byte-transfer budget with atomic in-flight reservations."""
 
     def __init__(self, max_bytes: int = DEFAULT_MAX_TRANSFER_BYTES) -> None:
         if max_bytes <= 0:
             raise ValueError(f"max_bytes must be positive, got {max_bytes}")
         self.max_bytes = int(max_bytes)
         self.transferred_bytes = 0
+        self.in_flight_bytes = 0
+        self._lock = threading.Lock()
 
     @property
     def remaining_bytes(self) -> int:
-        return max(0, self.max_bytes - self.transferred_bytes)
+        with self._lock:
+            return max(0, self.max_bytes - self.transferred_bytes - self.in_flight_bytes)
 
     def reserve(self, planned_bytes: int, context: str = "") -> None:
-        """Check before transfer; raise BudgetExceededError if planned transfer exceeds cap."""
+        """Check capacity without holding an in-flight lock (legacy/single-thread helper)."""
         if planned_bytes < 0:
             raise ValueError("planned_bytes must be non-negative")
-        if self.transferred_bytes + planned_bytes > self.max_bytes:
-            raise BudgetExceededError(
-                f"Transfer of {planned_bytes:,} bytes ({context}) would push cumulative "
-                f"transfer to {self.transferred_bytes + planned_bytes:,} bytes, exceeding "
-                f"hard budget of {self.max_bytes:,} bytes ({self.max_bytes / 1024**3:.2f} GiB)."
-            )
+        with self._lock:
+            projected = self.transferred_bytes + self.in_flight_bytes + planned_bytes
+            if projected > self.max_bytes:
+                raise BudgetExceededError(
+                    f"Transfer of {planned_bytes:,} bytes ({context}) would push projected "
+                    f"transfer to {projected:,} bytes, exceeding hard budget of "
+                    f"{self.max_bytes:,} bytes ({self.max_bytes / 1024**3:.2f} GiB)."
+                )
 
     def record(self, actual_bytes: int) -> None:
-        """Record actual bytes received and assert post-condition."""
-        self.transferred_bytes += int(actual_bytes)
-        if self.transferred_bytes > self.max_bytes:
-            raise BudgetExceededError(
-                f"Cumulative transfer {self.transferred_bytes:,} bytes exceeded "
-                f"hard budget of {self.max_bytes:,} bytes."
-            )
+        """Record actual bytes received (legacy/single-thread helper)."""
+        with self._lock:
+            self.transferred_bytes += int(actual_bytes)
+            if self.transferred_bytes > self.max_bytes:
+                raise BudgetExceededError(
+                    f"Cumulative transfer {self.transferred_bytes:,} bytes exceeded "
+                    f"hard budget of {self.max_bytes:,} bytes."
+                )
+
+    def reserve_in_flight(self, planned_bytes: int, context: str = "") -> int:
+        """Atomically reserve `planned_bytes` across concurrent workers."""
+        if planned_bytes < 0:
+            raise ValueError("planned_bytes must be non-negative")
+        with self._lock:
+            projected = self.transferred_bytes + self.in_flight_bytes + planned_bytes
+            if projected > self.max_bytes:
+                raise BudgetExceededError(
+                    f"Atomic reservation of {planned_bytes:,} bytes ({context}) would push "
+                    f"in-flight + cumulative total to {projected:,} bytes, exceeding hard "
+                    f"budget of {self.max_bytes:,} bytes ({self.max_bytes / 1024**3:.2f} GiB)."
+                )
+            self.in_flight_bytes += int(planned_bytes)
+            return int(planned_bytes)
+
+    def settle_in_flight(self, reserved_bytes: int, actual_bytes: int) -> None:
+        """Release `reserved_bytes` and commit `actual_bytes` atomically."""
+        with self._lock:
+            self.in_flight_bytes = max(0, self.in_flight_bytes - int(reserved_bytes))
+            self.transferred_bytes += int(actual_bytes)
+            if self.transferred_bytes > self.max_bytes:
+                raise BudgetExceededError(
+                    f"Cumulative transfer {self.transferred_bytes:,} bytes exceeded "
+                    f"hard budget of {self.max_bytes:,} bytes."
+                )
+
+    @contextmanager
+    def atomic_reservation(self, planned_bytes: int, context: str = ""):
+        """Context manager guaranteeing in-flight release and exact byte settlement even on error."""
+        reserved = self.reserve_in_flight(planned_bytes, context=context)
+        tracker = {"actual": 0}
+        try:
+            yield tracker
+        finally:
+            self.settle_in_flight(reserved, tracker["actual"])
+
+
+def _validate_content_range(
+    header_val: str | None,
+    expected_start: int,
+    expected_end: int,
+) -> None:
+    if not header_val:
+        raise RuntimeError(
+            f"Missing Content-Range header on HTTP 206 response for bytes={expected_start}-{expected_end}"
+        )
+    match = CONTENT_RANGE_RE.match(header_val.strip())
+    if not match:
+        raise RuntimeError(f"Malformed Content-Range header: {header_val!r}")
+    rs, re_val = int(match.group(1)), int(match.group(2))
+    if rs != expected_start or re_val != expected_end:
+        raise RuntimeError(
+            f"Content-Range mismatch: expected bytes {expected_start}-{expected_end}, "
+            f"got {header_val!r}"
+        )
 
 
 def _parse_pax_header(payload: bytes) -> dict[str, str]:
@@ -125,12 +193,15 @@ class RemoteTarRangeReader:
         headers: dict[str, str] | None = None,
         range_fetch_fn: Callable[[str, int, int], bytes] | None = None,
         probe_fn: Callable[[str], tuple[str, int, bool]] | None = None,
+        client: httpx.Client | None = None,
     ) -> None:
         self.url = url
         self.budget = budget or TransferBudget()
         self.extra_headers = dict(headers or {})
         self._range_fetch_fn = range_fetch_fn
         self._probe_fn = probe_fn
+        self._external_client = client is not None
+        self._client: httpx.Client | None = client
 
         self.resolved_url: str = url
         self.resolved_host: str = ""
@@ -139,7 +210,8 @@ class RemoteTarRangeReader:
         self.is_uncompressed_ustar: bool = False
         self.header_requests: int = 0
         self.payload_requests: int = 0
-        self._client: httpx.Client | None = None
+        # Per-reader byte counter (isolated from concurrent readers sharing a global ledger!)
+        self.bytes_transferred: int = 0
 
     def _get_client(self) -> httpx.Client:
         if self._client is None:
@@ -151,7 +223,7 @@ class RemoteTarRangeReader:
         return self._client
 
     def close(self) -> None:
-        if self._client is not None:
+        if self._client is not None and not self._external_client:
             self._client.close()
             self._client = None
 
@@ -180,22 +252,59 @@ class RemoteTarRangeReader:
         return resolved_url, total_size, accept_ranges
 
     def fetch_range(self, start: int, end_inclusive: int, *, is_header: bool = False) -> bytes:
-        """Fetch an exact inclusive byte range under strict TransferBudget enforcement."""
-        planned = end_inclusive - start + 1
-        self.budget.reserve(planned, context=f"range {start}-{end_inclusive}")
+        """Fetch an exact inclusive byte range via streaming HTTP 206 with atomic reservation."""
+        expected_len = end_inclusive - start + 1
+        if expected_len <= 0:
+            raise ValueError(f"Invalid byte range {start}-{end_inclusive}")
 
-        if self._range_fetch_fn is not None:
-            data = self._range_fetch_fn(self.resolved_url, start, end_inclusive)
-        else:
-            resp = self._get_client().get(
-                self.resolved_url,
-                headers={"Range": f"bytes={start}-{end_inclusive}"},
-            )
-            if resp.status_code not in (200, 206):
-                raise RuntimeError(f"Unexpected HTTP status {resp.status_code} for Range request")
-            data = resp.content
+        with self.budget.atomic_reservation(
+            expected_len, context=f"range {start}-{end_inclusive}"
+        ) as tracker:
+            if self._range_fetch_fn is not None:
+                data = self._range_fetch_fn(self.resolved_url, start, end_inclusive)
+                tracker["actual"] = len(data)
+                self.bytes_transferred += len(data)
+                if len(data) != expected_len:
+                    raise RuntimeError(
+                        f"Range response length mismatch: expected {expected_len}, got {len(data)}"
+                    )
+            else:
+                chunks: list[bytes] = []
+                received = 0
+                with self._get_client().stream(
+                    "GET",
+                    self.resolved_url,
+                    headers={"Range": f"bytes={start}-{end_inclusive}"},
+                ) as resp:
+                    # Reject HTTP 200 (full archive) or any non-206 BEFORE reading body!
+                    if resp.status_code != 206:
+                        raise RuntimeError(
+                            f"Expected HTTP 206 Partial Content for Range bytes={start}-{end_inclusive}, "
+                            f"got HTTP {resp.status_code} (refusing to read body)."
+                        )
+                    _validate_content_range(resp.headers.get("content-range"), start, end_inclusive)
+                    cl_header = resp.headers.get("content-length")
+                    if cl_header is not None and int(cl_header) != expected_len:
+                        raise RuntimeError(
+                            f"Content-Length mismatch on HTTP 206: expected {expected_len}, "
+                            f"got {cl_header}"
+                        )
+                    for chunk in resp.iter_raw():
+                        received += len(chunk)
+                        tracker["actual"] = received
+                        self.bytes_transferred += len(chunk)
+                        if received > expected_len:
+                            raise RuntimeError(
+                                f"Streamed response exceeded expected range length "
+                                f"({received} > {expected_len}); aborted stream."
+                            )
+                        chunks.append(chunk)
+                if received != expected_len:
+                    raise RuntimeError(
+                        f"Truncated HTTP 206 response: expected {expected_len} bytes, got {received}"
+                    )
+                data = b"".join(chunks)
 
-        self.budget.record(len(data))
         if is_header:
             self.header_requests += 1
         else:
@@ -237,7 +346,6 @@ class RemoteTarRangeReader:
             data_offset = offset + 512
             padded_size = _round_up_512(ti.size)
 
-            # Handle PAX extended header (x) or global PAX (g)
             if ti.type in (tarfile.XHDTYPE, tarfile.XGLTYPE):
                 if ti.size > 0:
                     pax_payload = self.fetch_range(
@@ -248,7 +356,6 @@ class RemoteTarRangeReader:
                 offset = data_offset + padded_size
                 continue
 
-            # Handle GNU longname header (L)
             if ti.type == tarfile.GNUTYPE_LONGNAME:
                 if ti.size > 0:
                     name_bytes = self.fetch_range(
@@ -313,7 +420,7 @@ class RemoteTarRangeReader:
             accept_ranges=self.accept_ranges,
             is_uncompressed_ustar=self.is_uncompressed_ustar,
             budget_limit_bytes=self.budget.max_bytes,
-            network_bytes_transferred=self.budget.transferred_bytes,
+            network_bytes_transferred=self.bytes_transferred,
             selected_payload_bytes=selected_payload_bytes,
             peak_local_bytes=peak_local_bytes,
             members_indexed=len(entries),
