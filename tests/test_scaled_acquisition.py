@@ -200,3 +200,108 @@ def test_compact_mode_preserves_camera_params_and_stage_b_c_work(tmp_path: Path)
         n_train=1,
     )
     assert sel == {"test": ["r1"], "val": ["r3"], "train": ["r4"]}
+
+
+def test_local_ssd_ledger_syncs_and_recovers_highest_count(tmp_path: Path) -> None:
+    drive_led = tmp_path / "drive/ledger.json"
+    local_led = tmp_path / "ssd/ledger.json"
+    led = PersistentTransferLedger(
+        drive_led,
+        max_bytes=10_000,
+        local_ledger_path=local_led,
+        drive_sync_interval_sec=3600.0,  # Large interval to verify local write precedes Drive sync
+    )
+    with led.atomic_reservation(400, "req1") as tr:
+        tr["actual"] = 400
+    assert local_led.exists()
+
+    # Subsequent write stays on local SSD until flush()
+    with led.atomic_reservation(300, "req2") as tr:
+        tr["actual"] = 300
+
+    # Simulated crash recovery loads max(drive, local) = 700 bytes!
+    recovered = PersistentTransferLedger(drive_led, max_bytes=10_000, local_ledger_path=local_led)
+    assert recovered.transferred_bytes == 700
+
+    led.flush()
+    reloaded_drive_only = PersistentTransferLedger(drive_led, max_bytes=10_000)
+    assert reloaded_drive_only.transferred_bytes == 700
+
+
+def test_tar_index_cache_avoids_reindexing_and_progress_callback_fires(tmp_path: Path) -> None:
+    od_lines = [
+        json.dumps(
+            {
+                "agents": {
+                    "/World/Robots/forklift/Forklift": {
+                        "label": {"class": "robot"},
+                        "metro_agent_data": {"world_position": [f * 0.02, 0.0, 0.0]},
+                    },
+                    "/World/Characters/Worker/Worker_0": {
+                        "label": {"class": "character"},
+                        "metro_agent_data": {"world_position": [5.0, 0.5, 0.0]},
+                    },
+                }
+            }
+        )
+        for f in range(120)
+    ]
+    stem = "0851b7a332077a4fc0e2_run_cache_01"
+    tar_raw = _make_tar_bytes(
+        {
+            f"{stem}.meta.json": b'{"run_id": "run_cache_01"}',
+            f"{stem}.ceiling_00.object_detection.jsonl": ("\n".join(od_lines) + "\n").encode(),
+            f"{stem}.ceiling_00.camera_params.jsonl": b'{"metersPerSceneUnit": 1.0}\n',
+            f"{stem}.ceiling_00.rgb.mp4": b"FAKE_MP4",
+        }
+    )
+
+    ledger = PersistentTransferLedger(
+        tmp_path / "drive_ledger.json",
+        max_bytes=5_000_000,
+        local_ledger_path=tmp_path / "ssd_ledger.json",
+    )
+    readers_created: list[RemoteTarRangeReader] = []
+
+    def make_reader(url: str) -> RemoteTarRangeReader:
+        r = RemoteTarRangeReader(
+            url=url,
+            budget=ledger,
+            probe_fn=lambda u: (u, len(tar_raw), True),
+            range_fetch_fn=lambda _u, s, e: tar_raw[s : e + 1],
+        )
+        readers_created.append(r)
+        return r
+
+    idx_cache_dir = tmp_path / "tar_indexes"
+    acq = ResumableShardAcquirer(
+        repo_id="org/ds",
+        revision="rev1",
+        ledger=ledger,
+        state_path=tmp_path / "state.json",
+        max_workers=4,
+        local_tmp_dir=tmp_path / "local_ssd_tmp",
+        tar_index_cache_dir=idx_cache_dir,
+        reader_factory=make_reader,
+    )
+
+    progress_events: list[dict] = []
+    acq.run_stage_a_batch(
+        ["artifacts/shard_0.tar"],
+        compact_out_dir=tmp_path / "stage_a",
+        progress_callback=progress_events.append,
+    )
+    assert len(progress_events) == 1
+    assert progress_events[0]["completed_global"] == 1
+    assert "req_per_sec" in progress_events[0] and "eta_min" in progress_events[0]
+    assert readers_created[0].header_requests > 0
+    assert list(idx_cache_dir.glob("*.idx.json"))
+
+    # Stage B must reuse the cached TAR index -> 0 header requests!
+    acq.acquire_stage_b_calibrated_rgb(
+        target_run_ids=["run_cache_01"],
+        tmp_clip_dir=tmp_path / "tmp_b",
+        permanent_calibration_dir=tmp_path / "perm_cal",
+        cameras=("ceiling_00",),
+    )
+    assert readers_created[1].header_requests == 0

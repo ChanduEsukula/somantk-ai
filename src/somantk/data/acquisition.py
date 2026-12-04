@@ -330,56 +330,79 @@ class RemoteTarRangeReader:
             if max_members is not None and len(entries) >= max_members:
                 break
 
-            buf = self.fetch_range(offset, offset + 511, is_header=True)
-            if len(buf) < 512 or buf == b"\x00" * 512:
-                break
+            # Coalesce up to 3 TAR blocks (1,536 B) in one Range request so a PAX header
+            # + its ~113 B payload + the following member's 512 B header resolve in 1 RTT!
+            window_end = min(offset + 1535, self.archive_total_bytes - 1)
+            window = self.fetch_range(offset, window_end, is_header=True)
+            pos_in_win = 0
 
-            if offset == 0:
-                magic = buf[257:263]
-                self.is_uncompressed_ustar = magic in (b"ustar\x00", b"ustar ")
-                if not self.is_uncompressed_ustar:
-                    raise RuntimeError(
-                        f"Archive is not uncompressed POSIX ustar TAR (magic={magic!r})."
+            while pos_in_win + 512 <= len(window):
+                if max_members is not None and len(entries) >= max_members:
+                    break
+                cur_offset = offset + pos_in_win
+                buf = window[pos_in_win : pos_in_win + 512]
+                if buf == b"\x00" * 512:
+                    return entries
+
+                if cur_offset == 0:
+                    magic = buf[257:263]
+                    self.is_uncompressed_ustar = magic in (b"ustar\x00", b"ustar ")
+                    if not self.is_uncompressed_ustar:
+                        raise RuntimeError(
+                            f"Archive is not uncompressed POSIX ustar TAR (magic={magic!r})."
+                        )
+
+                ti = tarfile.TarInfo.frombuf(buf, encoding="utf-8", errors="surrogateescape")
+                data_offset = cur_offset + 512
+                padded_size = _round_up_512(ti.size)
+
+                if ti.type in (tarfile.XHDTYPE, tarfile.XGLTYPE):
+                    if ti.size > 0:
+                        if pos_in_win + 512 + ti.size <= len(window):
+                            pax_payload = window[pos_in_win + 512 : pos_in_win + 512 + ti.size]
+                        else:
+                            pax_payload = self.fetch_range(
+                                data_offset, data_offset + ti.size - 1, is_header=True
+                            )
+                        if ti.type == tarfile.XHDTYPE:
+                            pax_overrides.update(_parse_pax_header(pax_payload))
+                    pos_in_win += 512 + padded_size
+                    continue
+
+                if ti.type == tarfile.GNUTYPE_LONGNAME:
+                    if ti.size > 0:
+                        if pos_in_win + 512 + ti.size <= len(window):
+                            name_bytes = window[pos_in_win + 512 : pos_in_win + 512 + ti.size]
+                        else:
+                            name_bytes = self.fetch_range(
+                                data_offset, data_offset + ti.size - 1, is_header=True
+                            )
+                        gnu_longname = name_bytes.rstrip(b"\x00").decode("utf-8", errors="replace")
+                    pos_in_win += 512 + padded_size
+                    continue
+
+                member_name = pax_overrides.get("path") or gnu_longname or ti.name
+                member_size = int(pax_overrides["size"]) if "size" in pax_overrides else ti.size
+                pax_overrides.clear()
+                gnu_longname = None
+
+                entries.append(
+                    TarMemberEntry(
+                        name=member_name,
+                        size=member_size,
+                        header_offset=cur_offset,
+                        data_offset=data_offset,
+                        member_type=ti.type.decode("ascii", errors="replace"),
                     )
-
-            ti = tarfile.TarInfo.frombuf(buf, encoding="utf-8", errors="surrogateescape")
-            data_offset = offset + 512
-            padded_size = _round_up_512(ti.size)
-
-            if ti.type in (tarfile.XHDTYPE, tarfile.XGLTYPE):
-                if ti.size > 0:
-                    pax_payload = self.fetch_range(
-                        data_offset, data_offset + ti.size - 1, is_header=True
-                    )
-                    if ti.type == tarfile.XHDTYPE:
-                        pax_overrides.update(_parse_pax_header(pax_payload))
-                offset = data_offset + padded_size
-                continue
-
-            if ti.type == tarfile.GNUTYPE_LONGNAME:
-                if ti.size > 0:
-                    name_bytes = self.fetch_range(
-                        data_offset, data_offset + ti.size - 1, is_header=True
-                    )
-                    gnu_longname = name_bytes.rstrip(b"\x00").decode("utf-8", errors="replace")
-                offset = data_offset + padded_size
-                continue
-
-            member_name = pax_overrides.get("path") or gnu_longname or ti.name
-            member_size = int(pax_overrides["size"]) if "size" in pax_overrides else ti.size
-            pax_overrides.clear()
-            gnu_longname = None
-
-            entries.append(
-                TarMemberEntry(
-                    name=member_name,
-                    size=member_size,
-                    header_offset=offset,
-                    data_offset=data_offset,
-                    member_type=ti.type.decode("ascii", errors="replace"),
                 )
-            )
-            offset = data_offset + _round_up_512(member_size)
+                next_offset = data_offset + _round_up_512(member_size)
+                if next_offset - offset + 512 <= len(window):
+                    pos_in_win = next_offset - offset
+                else:
+                    offset = next_offset
+                    break
+            else:
+                offset += pos_in_win
 
         return entries
 

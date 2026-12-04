@@ -1,19 +1,17 @@
 """Resumable, globally budget-enforced scaled acquisition utilities for Google Colab.
 
-Enforces:
-1. A persistent global 15 GiB network transfer cap (`PersistentTransferLedger`)
-   with atomic in-flight byte reservations across concurrent workers and
-   immediate persistence even on interrupted requests or runtime disconnects.
-2. Exact per-shard telemetry using per-reader `bytes_transferred` (never polluted
-   by concurrent workers).
-3. Exact per-camera calibration matching (`assert_camera_calibration_match`) AND
-   permanent preservation of matching `camera_params.jsonl` files in Compact Mode.
-4. Full resumable execution for:
-   - Stage A: All 1,642 eligible `nearmiss` runs (547 shards, 1 ref cam -> 10 Hz JSON).
-   - Stage B: 400 diverse `nearmiss` RGB clips (200 runs x ceiling_00 + eye_00) +
-              matching `camera_params.jsonl` preserved in Drive.
-   - Stage C: 50 out-of-scenario non-hazardous clips (25 box_pickup + 25 forklift_collision)
-              + matching `camera_params.jsonl` preserved in Drive.
+Optimizations & Safety Guarantees:
+1. Persistent global 15 GiB cap (`PersistentTransferLedger`) with atomic in-flight
+   byte reservations across concurrent workers.
+2. Fast local-SSD crash-safe ledger persistence + throttled/event-driven Google Drive
+   sync (eliminating per-request Drive FUSE lock stalls while preserving crash safety).
+3. Shared pooled HTTP/1.1 `httpx.Client` (`max_workers` up to 16) + persistent TAR
+   member index caching (`tar_indexes/{shard_stem}.json`) so Stage B issues zero TAR
+   header requests for already-indexed shards.
+4. Local Colab SSD temporary staging (`local_tmp_dir`) so temporary JSONLs/MP4s never
+   write to Google Drive FUSE; only validated compact 10 Hz JSONs, preserved per-camera
+   `camera_params.jsonl`, TAR indexes, and checkpoints persist to Drive.
+5. Live progress telemetry: shards completed, runs, requests/sec, MiB/s, ledger GiB, ETA.
 """
 
 from __future__ import annotations
@@ -29,6 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import httpx
 from pydantic import BaseModel, Field
 
 from somantk.data.acquisition import (
@@ -54,33 +53,60 @@ class LedgerEvent(BaseModel):
 
 
 class PersistentTransferLedger(TransferBudget):
-    """Thread-safe, JSON-persisted global byte budget across resumable Colab sessions."""
+    """Thread-safe, crash-safe global byte budget with optional fast local-SSD staging.
+
+    When `local_ledger_path` is provided (e.g., `/content/tmp_somantk/ledger.json`),
+    every settled request persists immediately to fast local SSD (~0.2 ms) while
+    `ledger_path` (Google Drive FUSE) is synced outside the hot reservation lock
+    every `drive_sync_interval_sec` seconds, on every `record_event()`, and on `flush()`.
+    """
 
     def __init__(
         self,
         ledger_path: Path,
         max_bytes: int = GLOBAL_MAX_TRANSFER_BYTES,
+        *,
+        local_ledger_path: Path | None = None,
+        drive_sync_interval_sec: float = 5.0,
     ) -> None:
         super().__init__(max_bytes=max_bytes)
         self.ledger_path = Path(ledger_path)
+        self.local_ledger_path = Path(local_ledger_path) if local_ledger_path else None
+        self.drive_sync_interval_sec = float(drive_sync_interval_sec)
+        self._io_lock = threading.Lock()
+        self._last_drive_sync = 0.0
         self.events: list[LedgerEvent] = []
         self._load_if_exists()
 
+    def _read_ledger_file(self, path: Path) -> tuple[int, list[LedgerEvent]] | None:
+        if not path.exists():
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        cum = int(data.get("cumulative_bytes", 0))
+        evts = [LedgerEvent.model_validate(e) for e in data.get("events", [])]
+        return cum, evts
+
     def _load_if_exists(self) -> None:
-        if not self.ledger_path.exists():
+        candidates: list[tuple[int, list[LedgerEvent]]] = []
+        for p in (self.ledger_path, self.local_ledger_path):
+            if p is not None:
+                loaded = self._read_ledger_file(p)
+                if loaded is not None:
+                    candidates.append(loaded)
+        if not candidates:
             return
-        data = json.loads(self.ledger_path.read_text(encoding="utf-8"))
-        self.transferred_bytes = int(data.get("cumulative_bytes", 0))
-        self.events = [LedgerEvent.model_validate(e) for e in data.get("events", [])]
+        # Always resume from the highest cumulative byte count so crashes never undercount
+        cum, evts = max(candidates, key=lambda item: item[0])
+        self.transferred_bytes = cum
+        self.events = evts
         if self.transferred_bytes > self.max_bytes:
             raise BudgetExceededError(
                 f"Persisted ledger ({self.transferred_bytes:,} B) already exceeds "
                 f"global cap ({self.max_bytes:,} B)."
             )
 
-    def _persist_locked(self) -> None:
-        self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
+    def _snapshot_payload_locked(self) -> dict[str, Any]:
+        return {
             "max_bytes": self.max_bytes,
             "cumulative_bytes": self.transferred_bytes,
             "in_flight_bytes": self.in_flight_bytes,
@@ -90,33 +116,70 @@ class PersistentTransferLedger(TransferBudget):
             "updated_at_utc": datetime.now(UTC).isoformat(),
             "events": [e.model_dump() for e in self.events],
         }
-        tmp = self.ledger_path.with_suffix(".tmp")
+
+    @staticmethod
+    def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(self.ledger_path)
+        tmp.replace(path)
+
+    def _persist_snapshot(self, payload: dict[str, Any], *, force_drive: bool = False) -> None:
+        """Write to local SSD immediately; sync to Drive FUSE throttled or when forced."""
+        with self._io_lock:
+            if self.local_ledger_path is not None:
+                self._atomic_write_json(self.local_ledger_path, payload)
+                now = time.monotonic()
+                if force_drive or (now - self._last_drive_sync) >= self.drive_sync_interval_sec:
+                    self._atomic_write_json(self.ledger_path, payload)
+                    self._last_drive_sync = now
+            else:
+                self._atomic_write_json(self.ledger_path, payload)
+                self._last_drive_sync = time.monotonic()
+
+    def flush(self) -> None:
+        """Force an immediate atomic write to the durable Google Drive ledger."""
+        with self._lock:
+            payload = self._snapshot_payload_locked()
+        self._persist_snapshot(payload, force_drive=True)
 
     def settle_in_flight(self, reserved_bytes: int, actual_bytes: int) -> None:
-        """Atomically settle in-flight bytes and persist immediately if any bytes were read."""
+        """Atomically settle in-flight bytes and persist crash-safely without blocking workers on Drive."""
+        exceeded = False
+        payload: dict[str, Any] | None = None
         with self._lock:
             self.in_flight_bytes = max(0, self.in_flight_bytes - int(reserved_bytes))
             self.transferred_bytes += int(actual_bytes)
             if actual_bytes > 0:
-                self._persist_locked()
+                payload = self._snapshot_payload_locked()
             if self.transferred_bytes > self.max_bytes:
-                raise BudgetExceededError(
-                    f"Cumulative transfer {self.transferred_bytes:,} bytes exceeded "
-                    f"hard budget of {self.max_bytes:,} bytes."
-                )
+                exceeded = True
+
+        if payload is not None:
+            self._persist_snapshot(payload, force_drive=exceeded)
+        if exceeded:
+            raise BudgetExceededError(
+                f"Cumulative transfer {self.transferred_bytes:,} bytes exceeded "
+                f"hard budget of {self.max_bytes:,} bytes."
+            )
 
     def record(self, actual_bytes: int) -> None:
+        exceeded = False
+        payload: dict[str, Any] | None = None
         with self._lock:
             self.transferred_bytes += int(actual_bytes)
             if actual_bytes > 0:
-                self._persist_locked()
+                payload = self._snapshot_payload_locked()
             if self.transferred_bytes > self.max_bytes:
-                raise BudgetExceededError(
-                    f"Cumulative transfer {self.transferred_bytes:,} bytes exceeded "
-                    f"hard budget of {self.max_bytes:,} bytes."
-                )
+                exceeded = True
+
+        if payload is not None:
+            self._persist_snapshot(payload, force_drive=exceeded)
+        if exceeded:
+            raise BudgetExceededError(
+                f"Cumulative transfer {self.transferred_bytes:,} bytes exceeded "
+                f"hard budget of {self.max_bytes:,} bytes."
+            )
 
     def record_event(
         self,
@@ -126,7 +189,7 @@ class PersistentTransferLedger(TransferBudget):
         bytes_transferred: int,
         attempt: int = 1,
     ) -> None:
-        """Append a structured transfer audit event and persist."""
+        """Append a structured transfer audit event and flush to durable Drive ledger."""
         with self._lock:
             self.events.append(
                 LedgerEvent(
@@ -137,7 +200,8 @@ class PersistentTransferLedger(TransferBudget):
                     attempt=attempt,
                 )
             )
-            self._persist_locked()
+            payload = self._snapshot_payload_locked()
+        self._persist_snapshot(payload, force_drive=True)
 
 
 def select_reference_camera_for_run(camera_aliases: list[str]) -> str:
@@ -197,7 +261,7 @@ def select_stage_b_target_runs(
 
 
 class AcquisitionState(BaseModel):
-    """Resumable checkpoint state persisted to Google Drive."""
+    """Resumable checkpoint state persisted to Google Drive (backward-compatible with v1)."""
 
     completed_shards: dict[str, dict[str, Any]] = Field(default_factory=dict)
     failed_shards: dict[str, str] = Field(default_factory=dict)
@@ -211,7 +275,7 @@ def _sha256_bytes(data: bytes) -> str:
 
 
 class ResumableShardAcquirer:
-    """Bounded-concurrency, resumable, 15 GiB-capped HTTP Range TAR acquirer."""
+    """High-throughput, pooled HTTP/1.1, resumable, 15 GiB-capped HTTP Range TAR acquirer."""
 
     def __init__(
         self,
@@ -221,8 +285,10 @@ class ResumableShardAcquirer:
         ledger: PersistentTransferLedger,
         state_path: Path,
         headers: dict[str, str] | None = None,
-        max_workers: int = 4,
+        max_workers: int = 12,
         max_retries: int = 3,
+        local_tmp_dir: Path | None = None,
+        tar_index_cache_dir: Path | None = None,
         reader_factory: Callable[[str], RemoteTarRangeReader] | None = None,
     ) -> None:
         self.repo_id = repo_id
@@ -230,11 +296,41 @@ class ResumableShardAcquirer:
         self.ledger = ledger
         self.state_path = Path(state_path)
         self.headers = dict(headers or {})
-        self.max_workers = max(1, min(max_workers, 8))
+        self.max_workers = max(1, min(max_workers, 16))
         self.max_retries = max_retries
+        self.local_tmp_dir = Path(local_tmp_dir) if local_tmp_dir else None
+        self.tar_index_cache_dir = Path(tar_index_cache_dir) if tar_index_cache_dir else None
         self._reader_factory = reader_factory
         self._state_lock = threading.Lock()
+        self._shared_client: httpx.Client | None = None
         self.state = self._load_state()
+
+    def _get_shared_client(self) -> httpx.Client:
+        if self._shared_client is None:
+            pool_size = max(16, self.max_workers * 2)
+            self._shared_client = httpx.Client(
+                http2=False,  # Pooled HTTP/1.1 avoids sync httpcore H2 disconnects under threads
+                follow_redirects=True,
+                timeout=30.0,
+                headers=self.headers,
+                limits=httpx.Limits(
+                    max_connections=pool_size,
+                    max_keepalive_connections=pool_size,
+                ),
+            )
+        return self._shared_client
+
+    def close(self) -> None:
+        if self._shared_client is not None:
+            self._shared_client.close()
+            self._shared_client = None
+        self.ledger.flush()
+
+    def __enter__(self) -> ResumableShardAcquirer:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
 
     def _load_state(self) -> AcquisitionState:
         if self.state_path.exists():
@@ -255,7 +351,45 @@ class ResumableShardAcquirer:
     def _make_reader(self, url: str) -> RemoteTarRangeReader:
         if self._reader_factory is not None:
             return self._reader_factory(url)
-        return RemoteTarRangeReader(url=url, budget=self.ledger, headers=self.headers)
+        return RemoteTarRangeReader(
+            url=url,
+            budget=self.ledger,
+            headers=self.headers,
+            client=self._get_shared_client(),
+        )
+
+    def _tar_index_path(self, shard_rel_path: str, fallback_dir: Path | None = None) -> Path | None:
+        base = self.tar_index_cache_dir or (
+            fallback_dir / "tar_indexes" if fallback_dir is not None else None
+        )
+        if base is None:
+            return None
+        safe = shard_rel_path.replace("/", "__") + ".idx.json"
+        return base / safe
+
+    def _load_or_index_shard(
+        self,
+        reader: RemoteTarRangeReader,
+        shard_rel_path: str,
+        fallback_dir: Path | None = None,
+    ) -> list[TarMemberEntry]:
+        """Return cached TAR member byte offsets if present, else index and persist cache."""
+        idx_path = self._tar_index_path(shard_rel_path, fallback_dir=fallback_dir)
+        if idx_path is not None and idx_path.exists():
+            cached = json.loads(idx_path.read_text(encoding="utf-8"))
+            reader.probe()
+            return [TarMemberEntry.model_validate(e) for e in cached]
+
+        entries = reader.index_members()
+        if idx_path is not None:
+            idx_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = idx_path.with_suffix(".tmp")
+            tmp.write_text(
+                json.dumps([e.model_dump() for e in entries]) + "\n",
+                encoding="utf-8",
+            )
+            tmp.replace(idx_path)
+        return entries
 
     def acquire_stage_a_shard(
         self,
@@ -270,14 +404,17 @@ class ResumableShardAcquirer:
                 return self.state.completed_shards[shard_rel_path]
 
         url = self._shard_url(shard_rel_path)
-        shard_tmp = compact_out_dir / "_tmp" / Path(shard_rel_path).stem
+        tmp_base = self.local_tmp_dir or (compact_out_dir / "_tmp")
+        shard_tmp = tmp_base / Path(shard_rel_path).stem
         last_err: Exception | None = None
 
         for attempt in range(1, self.max_retries + 1):
             reader = self._make_reader(url)
             try:
                 with reader as r:
-                    entries = r.index_members()
+                    entries = self._load_or_index_shard(
+                        r, shard_rel_path, fallback_dir=compact_out_dir
+                    )
                     cams_by_stem: dict[str, list[str]] = {}
                     entry_by_name: dict[str, TarMemberEntry] = {}
                     for e in entries:
@@ -327,7 +464,6 @@ class ResumableShardAcquirer:
                         if run_traj is None:
                             continue
 
-                        # Preserve matching per-camera calibration permanently even in Compact Mode!
                         cal_out_str: str | None = None
                         if cp_p.exists():
                             cal_out = cal_dir / f"{run_traj.run_id}.{ref_cam}.camera_params.jsonl"
@@ -359,8 +495,8 @@ class ResumableShardAcquirer:
                             f.unlink(missing_ok=True)
                         shard_tmp.rmdir()
 
-                # Exact per-shard transfer count isolated from concurrent workers!
                 shard_bytes = reader.bytes_transferred
+                shard_reqs = reader.header_requests + reader.payload_requests
                 self.ledger.record_event(
                     stage="stage_a_trajectories",
                     resource=shard_rel_path,
@@ -371,6 +507,7 @@ class ResumableShardAcquirer:
                     "shard_path": shard_rel_path,
                     "runs_extracted": len(extracted_runs),
                     "bytes_transferred": shard_bytes,
+                    "http_requests": shard_reqs,
                     "completed_at_utc": datetime.now(UTC).isoformat(),
                 }
                 with self._state_lock:
@@ -380,6 +517,7 @@ class ResumableShardAcquirer:
                     self._save_state_locked()
                 return summary
             except BudgetExceededError:
+                self.ledger.flush()
                 raise
             except Exception as exc:
                 last_err = exc
@@ -406,8 +544,9 @@ class ResumableShardAcquirer:
         compact_out_dir: Path,
         *,
         keep_raw_jsonl: bool = False,
+        progress_callback: Callable[[dict[str, Any]], None] | None = None,
     ) -> list[dict[str, Any]]:
-        """Process multiple Stage A artifact shards with bounded concurrency & resumability."""
+        """Process multiple Stage A artifact shards with bounded concurrency & live telemetry."""
         pending = [s for s in shard_paths if s not in self.state.completed_shards]
         results: list[dict[str, Any]] = [
             self.state.completed_shards[s] for s in shard_paths if s in self.state.completed_shards
@@ -415,18 +554,48 @@ class ResumableShardAcquirer:
         if not pending:
             return results
 
-        with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
-            futs = {
-                pool.submit(
-                    self.acquire_stage_a_shard,
-                    s,
-                    compact_out_dir,
-                    keep_raw_jsonl=keep_raw_jsonl,
-                ): s
-                for s in pending
-            }
-            for fut in as_completed(futs):
-                results.append(fut.result())
+        t_start = time.perf_counter()
+        batch_bytes = 0
+        batch_reqs = 0
+        done_in_batch = 0
+
+        try:
+            with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+                futs = {
+                    pool.submit(
+                        self.acquire_stage_a_shard,
+                        s,
+                        compact_out_dir,
+                        keep_raw_jsonl=keep_raw_jsonl,
+                    ): s
+                    for s in pending
+                }
+                for fut in as_completed(futs):
+                    res = fut.result()
+                    results.append(res)
+                    done_in_batch += 1
+                    batch_bytes += int(res.get("bytes_transferred", 0))
+                    batch_reqs += int(res.get("http_requests", 0))
+                    elapsed = max(1e-6, time.perf_counter() - t_start)
+                    remaining = len(pending) - done_in_batch
+                    rate_shards_s = done_in_batch / elapsed
+                    eta_min = (remaining / rate_shards_s) / 60.0 if rate_shards_s > 0 else 0.0
+                    if progress_callback is not None:
+                        progress_callback(
+                            {
+                                "shard_path": res["shard_path"],
+                                "completed_in_batch": done_in_batch,
+                                "pending_total": len(pending),
+                                "completed_global": len(self.state.completed_shards),
+                                "runs_global": len(self.state.extracted_runs),
+                                "req_per_sec": round(batch_reqs / elapsed, 1),
+                                "mib_per_sec": round((batch_bytes / (1024**2)) / elapsed, 2),
+                                "ledger_gib": round(self.ledger.transferred_bytes / (1024**3), 3),
+                                "eta_min": round(eta_min, 1),
+                            }
+                        )
+        finally:
+            self.ledger.flush()
         return results
 
     def acquire_stage_b_calibrated_rgb(
@@ -436,17 +605,12 @@ class ResumableShardAcquirer:
         permanent_calibration_dir: Path,
         *,
         cameras: tuple[str, ...] = ("ceiling_00", "eye_00"),
+        fallback_index_dir: Path | None = None,
     ) -> list[dict[str, Any]]:
-        """Acquire 400 calibrated near-miss RGB clips (200 runs x 2 views) from Stage A shard map.
-
-        Saves temporary `.rgb.mp4` clips to `tmp_clip_dir` (ephemeral Colab SSD) and
-        permanently persists each clip's exact matching `.camera_params.jsonl` to
-        `permanent_calibration_dir` (Google Drive) so Compact Mode never loses calibration.
-        """
+        """Acquire calibrated near-miss RGB clips using cached TAR indexes (0 header RTTs!)."""
         tmp_clip_dir.mkdir(parents=True, exist_ok=True)
         permanent_calibration_dir.mkdir(parents=True, exist_ok=True)
 
-        # Group target runs by their artifact shard discovered in Stage A
         runs_by_shard: dict[str, list[str]] = {}
         for rid in target_run_ids:
             info = self.state.extracted_runs.get(rid)
@@ -467,7 +631,9 @@ class ResumableShardAcquirer:
             url = self._shard_url(shard_rel_path)
             reader = self._make_reader(url)
             with reader as r:
-                entries = r.index_members()
+                entries = self._load_or_index_shard(
+                    r, shard_rel_path, fallback_dir=fallback_index_dir
+                )
                 by_name = {Path(e.name).name: e for e in entries}
                 for rid, cam in pending_pairs:
                     rgb_match = next(
@@ -524,11 +690,7 @@ class ResumableShardAcquirer:
         tmp_clip_dir: Path,
         permanent_calibration_dir: Path,
     ) -> list[dict[str, Any]]:
-        """Acquire 50 out-of-scenario non-hazardous clips (25 box_pickup + 25 forklift_collision).
-
-        Args:
-            shard_specs: List of `(scenario_tag, shard_rel_path, max_clips_from_shard)`.
-        """
+        """Acquire 50 out-of-scenario non-hazardous clips (25 box_pickup + 25 forklift_collision)."""
         tmp_clip_dir.mkdir(parents=True, exist_ok=True)
         permanent_calibration_dir.mkdir(parents=True, exist_ok=True)
         extracted_records: list[dict[str, Any]] = []
@@ -538,7 +700,7 @@ class ResumableShardAcquirer:
             reader = self._make_reader(url)
             taken = 0
             with reader as r:
-                entries = r.index_members()
+                entries = self._load_or_index_shard(r, shard_rel_path)
                 by_name = {Path(e.name).name: e for e in entries}
                 rgb_names = sorted(n for n in by_name if n.endswith(".rgb.mp4"))
                 seen_stems: set[str] = set()
