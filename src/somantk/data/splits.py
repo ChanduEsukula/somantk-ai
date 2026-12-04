@@ -30,6 +30,7 @@ class NestedSplitManifest(BaseModel):
     scenario: str
     seed: int
     total_matched_runs: int
+    excluded_from_test_run_ids: list[str] = Field(default_factory=list)
     val_run_ids: list[str]
     test_run_ids: list[str]
     full_train_run_ids: list[str]
@@ -56,6 +57,12 @@ def assert_split_integrity(
         raise AssertionError("Leakage detected: overlap between train and test run_ids")
     if val_set & test_set:
         raise AssertionError("Leakage detected: overlap between val and test run_ids")
+
+    excluded_set = set(manifest.excluded_from_test_run_ids)
+    if excluded_set & test_set:
+        raise AssertionError(
+            "Leakage detected: previously inspected run_ids found in untouched test_run_ids"
+        )
 
     # Verify seed disjointness across partitions
     seed_map = runs_df.set_index("run_id")["seed"].dropna().to_dict()
@@ -89,8 +96,14 @@ def build_matched_nested_splits(
     val_fraction: float = 0.15,
     test_fraction: float = 0.20,
     nested_sizes: dict[str, int] | None = None,
+    excluded_from_test_run_ids: set[str] | None = None,
 ) -> NestedSplitManifest:
-    """Create deterministic, nested, run-grouped splits over matched clean runs."""
+    """Create deterministic, nested, run-grouped splits over matched clean runs.
+
+    If `excluded_from_test_run_ids` is provided (e.g., previously inspected pilot/demo
+    runs), those runs are strictly excluded from `test_run_ids` so the final test set
+    remains genuinely untouched.
+    """
     clean = runs_df[
         (runs_df["scenario"] == scenario)
         & (runs_df["source_kind"] == "multi_camera_run")
@@ -109,11 +122,27 @@ def build_matched_nested_splits(
     if n_test + n_val >= n_total:
         raise ValueError(f"Not enough matched runs ({n_total}) for val+test splits")
 
-    test_ids = clean["run_id"].iloc[:n_test].tolist()
-    val_ids = clean["run_id"].iloc[n_test : n_test + n_val].tolist()
-    train_ids = clean["run_id"].iloc[n_test + n_val :].tolist()
+    excluded = set(excluded_from_test_run_ids or set())
+    eligible_for_test = clean[~clean["run_id"].isin(excluded)]
+    if len(eligible_for_test) < n_test:
+        raise ValueError(
+            f"Only {len(eligible_for_test)} untouched runs available for test split of size {n_test}"
+        )
 
-    sizes = nested_sizes or {"pilot_30": 30, "small_100": 100, "research_500": 500}
+    test_ids = eligible_for_test["run_id"].iloc[:n_test].tolist()
+    test_set = set(test_ids)
+    dev_pool = clean[~clean["run_id"].isin(test_set)].reset_index(drop=True)
+
+    val_ids = dev_pool["run_id"].iloc[:n_val].tolist()
+    train_ids = dev_pool["run_id"].iloc[n_val:].tolist()
+
+    sizes = nested_sizes or {
+        "train_18": 18,
+        "train_100": 100,
+        "train_300": 300,
+        "train_500": 500,
+        "train_1068": len(train_ids),
+    }
     nested_subsets: dict[str, list[str]] = {}
     for name, target_n in sorted(sizes.items(), key=lambda kv: kv[1]):
         nested_subsets[name] = train_ids[: min(target_n, len(train_ids))]
@@ -133,6 +162,7 @@ def build_matched_nested_splits(
         scenario=scenario,
         seed=seed,
         total_matched_runs=n_total,
+        excluded_from_test_run_ids=sorted(excluded & set(clean["run_id"])),
         val_run_ids=val_ids,
         test_run_ids=test_ids,
         full_train_run_ids=train_ids,

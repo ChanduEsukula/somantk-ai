@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import numpy as np
+import torch
 
 from somantk.forecasting.gru_predictor import (
     DT_10HZ,
+    GRU_MODEL_CONFIGS,
     RunTrajectory,
+    augment_batch_rigid_2d,
     benchmark_gru_inference,
     build_sliding_windows,
+    compute_run_clustered_ci,
+    degrade_windows_with_vision_noise,
     evaluate_predictions,
+    evaluate_time_only_baseline,
     train_gru_predictor,
 )
 
@@ -32,7 +38,7 @@ def test_gru_trains_and_evaluates_on_synthetic_run_grouped_split() -> None:
     test_w = build_sliding_windows(runs[3:4], step_stride=2)
 
     model, hist = train_gru_predictor(
-        train_w, val_w, epochs=15, batch_size=16, seed=42, device="cpu"
+        train_w, val_w, epochs=15, batch_size=16, use_augmentation=False, seed=42, device="cpu"
     )
     assert len(hist["train_loss"]) == 15
 
@@ -47,3 +53,37 @@ def test_gru_trains_and_evaluates_on_synthetic_run_grouped_split() -> None:
     assert cv_m.n_test_runs == 1
     assert gru_m.n_test_runs == 1
     assert gru_m.ade_3s_m < cv_m.ade_3s_m  # GRU learns quadratic curve better than CV!
+
+
+def test_rigid_2d_augmentation_preserves_distances_and_baselines_work() -> None:
+    runs = _make_synthetic_runs(6)
+    train_w = build_sliding_windows(runs[:4], step_stride=2)
+    test_w = build_sliding_windows(runs[4:], step_stride=2)
+
+    # Verify rigid 2D augmentation preserves relative distance norm
+    x = torch.tensor(np.stack([w.features for w in train_w[:8]]))
+    c = torch.tensor(np.stack([w.cv_future for w in train_w[:8]]))
+    y = torch.tensor(np.stack([w.gt_future for w in train_w[:8]]))
+    x_aug, _, y_aug = augment_batch_rigid_2d(x, c, y)
+    orig_rel_norm = torch.linalg.norm(x[:, :, 8:10], dim=-1)
+    aug_rel_norm = torch.linalg.norm(x_aug[:, :, 8:10], dim=-1)
+    assert torch.allclose(orig_rel_norm, aug_rel_norm, atol=1e-4)
+    assert torch.allclose(
+        torch.linalg.norm(y[:, :, :2], dim=-1),
+        torch.linalg.norm(y_aug[:, :, :2], dim=-1),
+        atol=1e-4,
+    )
+
+    # Verify E00 time-only shortcut baseline, tiny_h16 training, bootstrap CI, and noisy eval
+    e00 = evaluate_time_only_baseline(train_w, test_w)
+    assert e00.n_eval_runs == 2
+
+    tiny_model, _ = train_gru_predictor(
+        train_w, test_w, config=GRU_MODEL_CONFIGS["tiny_h16"], epochs=5, seed=42, device="cpu"
+    )
+    preds, _ = benchmark_gru_inference(tiny_model, test_w, device="cpu")
+    cis = compute_run_clustered_ci(test_w, preds, n_resamples=100)
+    assert cis["ade_3s_m"].ci_low_95 <= cis["ade_3s_m"].ci_high_95
+
+    noisy_w = degrade_windows_with_vision_noise(test_w, position_noise_std_m=0.2, seed=42)
+    assert len(noisy_w) == len(test_w)

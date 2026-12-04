@@ -1,52 +1,39 @@
-# Somantk AI — Google Colab Execution Guide
+# Somantk AI — Google Colab Execution Guide (Expanded 1,642-Run Study)
 
-This guide explains how to run the five self-contained Somantk AI Google Colab notebooks (`notebooks/colab/01_*.ipynb` through `05_*.ipynb`) on NVIDIA T4 / L4 / A100 Colab GPUs (with automatic MPS/CPU fallback).
-
-All notebooks reuse the existing `src/somantk/` Python modules directly—zero duplicated logic, zero hardcoded credentials, and zero full-archive downloads.
+This guide explains how to execute the expanded **Compact Google Drive Mode** dataset acquisition, architecture ablation (`h=16 / 32 / 64`), nested data-scaling curve (`18 / 100 / 300 / 500 / 1,068` runs), and end-to-end collision-prediction pipeline sequentially and resumably in Google Colab.
 
 ---
 
-## 1. Prerequisites & Colab Setup
+## 1. Mandatory Safeguards Enforced Across All Notebooks
 
-1. **Push Somantk AI to GitHub** (if not already pushed):
-   ```bash
-   git remote add origin https://github.com/ChanduEsukula/somantk-ai.git
-   git push -u origin main
-   ```
-2. **Open a notebook in Google Colab:** Upload any `.ipynb` from `notebooks/colab/` or open directly via `https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/01_dataset_acquisition.ipynb`.
-3. **Select GPU Runtime:** `Runtime → Change runtime type → T4 GPU` (Free Tier) or `L4 GPU` (Colab Pro). All notebooks automatically fall back to CPU if no GPU is attached.
-4. **Configure Repository URL & Optional Secrets (Never Hardcode Credentials):**
-   - Set `REPO_URL` in Cell 1 (or `os.environ["SOMANTK_REPO_URL"]`) to your GitHub repo URL.
-   - *(Optional, for higher Hugging Face rate limits)* Add `HF_TOKEN` in **Colab Secrets** (key icon on left sidebar) with notebook access enabled. The dataset is public (`gated: False`), so anonymous downloads also work.
-5. **Google Drive Persistence:** When `USE_GOOGLE_DRIVE = True`, all extracted clips, JSONL trajectories, YOLO-World weights, GRU checkpoints, and annotated MP4s persist under `/content/drive/MyDrive/somantk_artifacts/`.
+1. **Global 15.0 GiB Network Transfer Cap:** `PersistentTransferLedger` (`/content/drive/MyDrive/somantk_artifacts/acquisition_ledger.json`) tracks cumulative bytes across all stages, retries, TAR header indexes, JSONLs, and RGB clips—refusing any request that would exceed 15.0 GiB.
+2. **Resumable Execution:** `ResumableShardAcquirer` checkpoints completed shards to `acquisition_state.json` on Google Drive. If Colab disconnects, simply re-run the cell; already-completed shards are skipped automatically.
+3. **Compact Google Drive Mode:** Raw JSONLs are compacted into `< 15 MB` of 10 Hz JSON trajectories immediately; temporary RGB MP4s are staged in Colab's ephemeral SSD (`/content/tmp_clips`) and pruned after extracting compact vision-derived tracks (`< 5 MB`).
+4. **Exact Per-Camera Calibration:** `assert_camera_calibration_match` guarantees every RGB clip uses its own `{camera_alias}.camera_params.jsonl`—never another camera's calibration.
+5. **100% Untouched Final Test Set:** Uses `manifests/splits_nearmiss_v2_untouched_test.json` (`1,068` train / `246` val / `328` untouched test runs; all 30 previously inspected Phase 1B–3 runs are excluded from `test`).
 
 ---
 
-## 2. Notebook Execution Order & Expected Artifacts
+## 2. Sequential Execution Order (Click to Launch in Colab)
 
-| Order | Notebook | Recommended Runtime | Network Transfer | Expected Persistent Artifacts (Google Drive) |
+| Step | Notebook | Runtime | Resumable? | Expected Persistent Drive Artifacts |
 |---|---|---|---|---|
-| **1** | [01_dataset_acquisition.ipynb](notebooks/colab/01_dataset_acquisition.ipynb) | CPU or T4 | ~55 MiB (cap: 250 MiB) | `colab_sample_shard_00001/*.rgb.mp4`, `.object_detection.jsonl`, `.camera_params.jsonl`, `manifests/dataset_provenance.json` |
-| **2** | [02_perception_and_tracking.ipynb](notebooks/colab/02_perception_and_tracking.ipynb) | **T4 / L4 GPU** | ~25 MiB (`yolov8s-worldv2.pt` + CLIP) | `models/yolov8s-worldv2.pt`, inline tracked frames & GPU latency plots |
-| **3** | [03_physical_motion_forecasting.ipynb](notebooks/colab/03_physical_motion_forecasting.ipynb) | CPU or T4 | 0 MiB (reuses NB 01) | Ground-plane projection error summary, BEV trajectory & TTCA plots |
-| **4** | [04_gru_training_and_evaluation.ipynb](notebooks/colab/04_gru_training_and_evaluation.ipynb) | **T4 / L4 GPU** (or CPU ~15s) | ~59 MiB (30 runs JSONL-only) | `phase3_trajectories/nearmiss/*.jsonl`, **`models/gru_trajectory_phase3.pt`**, CV vs. GRU ADE/FDE comparison plots |
-| **5** | [05_end_to_end_collision_prediction.ipynb](notebooks/colab/05_end_to_end_collision_prediction.ipynb) | **T4 / L4 GPU** | 0 MiB (reuses NB 01 & 04) | **`outputs/colab_annotated_demo.mp4`**, `outputs/colab_annotated_summary.json`, vision-derived CV vs. GRU separation plot |
+| **1** | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/01_dataset_acquisition.ipynb) `01_dataset_acquisition.ipynb` | CPU | Yes (`acquisition_state.json`) | `acquisition_ledger.json`, `stage_a_compact/trajectories_10hz/*.json` (~15 MB), ephemeral calibrated RGB clips |
+| **2** | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/02_perception_and_tracking.ipynb) `02_perception_and_tracking.ipynb` | **T4 / L4 GPU** | Yes (per-clip JSON) | `models/yolov8s-worldv2.pt`, `vision_derived_tracks/*.json` (<5 MB), measured CUDA ms/frame & VRAM |
+| **3** | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/03_physical_motion_forecasting.ipynb) `03_physical_motion_forecasting.ipynb` | CPU or T4 | Yes | E00 time-only shortcut vs. Constant-Velocity val metrics + 95% run-clustered CIs |
+| **4** | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/04_gru_training_and_evaluation.ipynb) `04_gru_training_and_evaluation.ipynb` | **T4 / L4 GPU** | Yes | **`models/gru_best_validated.pt`**, `reports/scaled_gru_benchmark_v2.json`, learning & scaling curves |
+| **5** | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/05_end_to_end_collision_prediction.ipynb) `05_end_to_end_collision_prediction.ipynb` | **T4 / L4 GPU** | Yes | **`outputs/colab_end_to_end_annotated.mp4`**, vision-derived CV vs. Best Validated GRU plots |
 
 ---
 
-## 3. Locally Verified vs. Colab-Only Functionality
+## 3. Secrets & Credentials
 
-### Verified Locally (MacBook Air Apple Silicon + `pytest`)
-- All 5 `.ipynb` files validated for JSON/nbformat structure, Python AST syntax across every code cell, and exact import resolution against `src/somantk/`.
-- All underlying `somantk` modules (`download_metadata_indexes`, `RemoteTarRangeReader`, `TransferBudget`, `OpenVocabWarehouseDetector`, `ByteTracker`, `CalibratedCamera`, `CollisionRiskEngine`, `GRUTrajectoryPredictor`, `process_video`) are locally verified with **25 passing unit tests** and real end-to-end runs on Apple Silicon MPS.
-
-### Must Be Executed in Google Colab (Cannot Be Verified Locally)
-- `google.colab.drive.mount("/content/drive")` and `google.colab.files.upload()` / `google.colab.userdata.get("HF_TOKEN")`.
-- Live NVIDIA **CUDA (T4 / L4 / A100)** inference and training latency benchmarks.
-- Live `git clone` of your public/private GitHub repository inside `/content/somantk-ai`.
+- Never hardcode tokens in notebooks.
+- Optional: Store `HF_TOKEN` in **Colab Secrets** (left sidebar key icon) for higher Hugging Face Hub rate limits.
+- All code is pulled from `https://github.com/ChanduEsukula/somantk-ai.git` (`main`).
 
 ---
 
-## 4. Preserving AWS Deployment Compatibility
+## 4. AWS Deployment Compatibility
 
-Because all 5 notebooks are thin wrappers around `src/somantk/` (with zero business logic trapped inside notebooks), the exact same pipeline runs unchanged inside our AWS-ready [Dockerfile](Dockerfile) for **Amazon ECR / EC2 (g5/g6 GPU) / S3** batch or streaming deployment.
+All core logic remains inside `src/somantk/` and packaged in [Dockerfile](Dockerfile) for Amazon ECR, EC2 GPU (`g5`/`g6`), and S3 batch/streaming execution without provisioning any cloud resources during Colab experimentation.
