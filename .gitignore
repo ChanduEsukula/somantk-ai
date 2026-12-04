@@ -1,0 +1,65 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Environment & credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*.json
+.hf_token
+
+# Data, raw videos, model weights, and large embeddings (NEVER commit)
+raw/*
+!raw/.gitkeep
+processed/*
+!processed/.gitkeep
+*.parquet
+*.tar
+*.tar.gz
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.webm
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.bin
+*.npy
+*.npz
+*.h5
+*.hdf5
+*.pkl
+*.joblib
+
+# MLflow & experiment artifacts
+mlruns/
+mlartifacts/
+outputs/
+wandb/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

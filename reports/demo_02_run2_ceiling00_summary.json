@@ -1,0 +1,147 @@
+{
+  "input_video": "raw/phase2_clips/40722caa0f2600ab6bef_0137e00c677a4118e887_run_2_seed_1276653305.ceiling_00.rgb.mp4",
+  "output_video": "outputs/demo_videos/demo_02_run2_ceiling00_annotated.mp4",
+  "total_frames": 300,
+  "fps": 30.0,
+  "resolution_wh": [
+    1920,
+    1080
+  ],
+  "total_detections_by_class": {
+    "person": 291,
+    "forklift": 346
+  },
+  "total_unique_tracks_created": 2,
+  "risk_frame_counts": {
+    "LOW": 53,
+    "MEDIUM": 124,
+    "HIGH": 123
+  },
+  "min_estimated_ttca_sec": 0.011,
+  "mean_inference_ms": 24.04,
+  "p95_inference_ms": 28.72,
+  "mean_total_frame_ms": 27.9,
+  "effective_fps": 35.84,
+  "risk_timeline_sample": [
+    {
+      "frame": 0,
+      "time_sec": 0.0,
+      "risk": "LOW",
+      "ttca_sec": null
+    },
+    {
+      "frame": 15,
+      "time_sec": 0.5,
+      "risk": "MEDIUM",
+      "ttca_sec": 3.0
+    },
+    {
+      "frame": 30,
+      "time_sec": 1.0,
+      "risk": "MEDIUM",
+      "ttca_sec": 3.0
+    },
+    {
+      "frame": 45,
+      "time_sec": 1.5,
+      "risk": "MEDIUM",
+      "ttca_sec": 3.0
+    },
+    {
+      "frame": 60,
+      "time_sec": 2.0,
+      "risk": "HIGH",
+      "ttca_sec": 3.0
+    },
+    {
+      "frame": 75,
+      "time_sec": 2.5,
+      "risk": "HIGH",
+      "ttca_sec": 3.0
+    },
+    {
+      "frame": 90,
+      "time_sec": 3.0,
+      "risk": "HIGH",
+      "ttca_sec": 2.017
+    },
+    {
+      "frame": 105,
+      "time_sec": 3.5,
+      "risk": "MEDIUM",
+      "ttca_sec": null
+    },
+    {
+      "frame": 120,
+      "time_sec": 4.0,
+      "risk": "HIGH",
+      "ttca_sec": 0.967
+    },
+    {
+      "frame": 135,
+      "time_sec": 4.5,
+      "risk": "MEDIUM",
+      "ttca_sec": null
+    },
+    {
+      "frame": 150,
+      "time_sec": 5.0,
+      "risk": "HIGH",
+      "ttca_sec": 0.474
+    },
+    {
+      "frame": 165,
+      "time_sec": 5.5,
+      "risk": "MEDIUM",
+      "ttca_sec": null
+    },
+    {
+      "frame": 180,
+      "time_sec": 6.0,
+      "risk": "MEDIUM",
+      "ttca_sec": null
+    },
+    {
+      "frame": 195,
+      "time_sec": 6.5,
+      "risk": "HIGH",
+      "ttca_sec": 3.0
+    },
+    {
+      "frame": 210,
+      "time_sec": 7.0,
+      "risk": "HIGH",
+      "ttca_sec": 1.823
+    },
+    {
+      "frame": 225,
+      "time_sec": 7.5,
+      "risk": "HIGH",
+      "ttca_sec": 2.847
+    },
+    {
+      "frame": 240,
+      "time_sec": 8.0,
+      "risk": "MEDIUM",
+      "ttca_sec": null
+    },
+    {
+      "frame": 255,
+      "time_sec": 8.5,
+      "risk": "MEDIUM",
+      "ttca_sec": null
+    },
+    {
+      "frame": 270,
+      "time_sec": 9.0,
+      "risk": "LOW",
+      "ttca_sec": null
+    },
+    {
+      "frame": 285,
+      "time_sec": 9.5,
+      "risk": "LOW",
+      "ttca_sec": null
+    }
+  ]
+}

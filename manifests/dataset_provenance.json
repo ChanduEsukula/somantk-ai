@@ -1,0 +1,22 @@
+{
+  "repo_id": "nvidia/PhysicalAI-WorldModel-Synthetic-Warehouse-Operations-Scenes",
+  "repo_type": "dataset",
+  "pinned_revision": "d5b88d3abcf659f304a107f4336b71b4e2159133",
+  "downloaded_at_utc": "2026-12-04T18:04:31.385331+00:00",
+  "files": {
+    "runs": {
+      "remote_path": "metadata/runs.parquet",
+      "local_path": "raw/metadata/runs.parquet",
+      "size_bytes": 1793860,
+      "sha256": "be3ea27d8f89ad70ec0c033e93ba05ba3e8a7244ba124e2e52f9ee622431f361",
+      "downloaded_at_utc": "2026-12-04T18:04:31.385331+00:00"
+    },
+    "clips": {
+      "remote_path": "metadata/clips.parquet",
+      "local_path": "raw/metadata/clips.parquet",
+      "size_bytes": 4374959,
+      "sha256": "fa93583b32430287a15d700bb62613a0a18e6b7032c8859750031c9a4eeacd01",
+      "downloaded_at_utc": "2026-12-04T18:04:31.385331+00:00"
+    }
+  }
+}

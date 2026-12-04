@@ -1,0 +1,26 @@
+# Somantk AI Dataset Audit Configuration
+# Controls leakage-safe split planning and legacy sample filtering rules.
+
+target_scenario: "nearmiss"
+target_hf_dir: "forklift_human_nearmiss"
+
+# Ambiguous single-view legacy samples (null seed, null source_run_s3, 1 camera)
+exclude_legacy_source_kinds:
+  - "extras_single_view"
+
+# Anticipated horizon for hazard prediction (seconds)
+prediction_horizon_seconds:
+  min: 1.0
+  max: 3.0
+
+# Leakage-safe split proportions (grouped strictly by simulation run_id / seed)
+split_ratios:
+  train: 0.70
+  val: 0.15
+  test: 0.15
+
+# Proposed pilot subset budgets for Phase 1B approval (GiB)
+storage_budget_tiers_gib:
+  macbook_dev_pilot: 5.0
+  colab_benchmark_subset: 25.0
+  extended_multi_scenario: 100.0

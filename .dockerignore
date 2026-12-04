@@ -1,0 +1,17 @@
+.git/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+raw/
+processed/
+outputs/
+mlruns/
+*.mp4
+*.tar
+*.parquet
+*.pt
+*.pth
+*.safetensors
+.DS_Store

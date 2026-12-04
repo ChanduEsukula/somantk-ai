@@ -1,0 +1,46 @@
+{
+  "split": {
+    "train_runs": 18,
+    "val_runs": 6,
+    "test_runs": 6
+  },
+  "windows": {
+    "train": 1064,
+    "val": 366,
+    "test": 366
+  },
+  "gru_params": 51512,
+  "train_seconds": 11.13,
+  "constant_velocity": {
+    "model_name": "constant_velocity",
+    "n_test_runs": 6,
+    "n_test_windows": 366,
+    "ade_1s_m": 0.048,
+    "ade_2s_m": 0.1283,
+    "ade_3s_m": 0.2289,
+    "fde_1s_m": 0.1048,
+    "fde_2s_m": 0.303,
+    "fde_3s_m": 0.5338,
+    "closest_approach_mae_m": 0.173,
+    "ttca_mae_sec": 0.2421,
+    "non_hazardous_windows": 61,
+    "false_alarm_rate_at_2p5m": 0.0,
+    "mean_inference_ms": 0.0005
+  },
+  "pytorch_gru_residual": {
+    "model_name": "pytorch_gru_residual",
+    "n_test_runs": 6,
+    "n_test_windows": 366,
+    "ade_1s_m": 0.0824,
+    "ade_2s_m": 0.1751,
+    "ade_3s_m": 0.2441,
+    "fde_1s_m": 0.1685,
+    "fde_2s_m": 0.3227,
+    "fde_3s_m": 0.4367,
+    "closest_approach_mae_m": 0.1243,
+    "ttca_mae_sec": 0.7148,
+    "non_hazardous_windows": 61,
+    "false_alarm_rate_at_2p5m": 0.0,
+    "mean_inference_ms": 0.2065
+  }
+}

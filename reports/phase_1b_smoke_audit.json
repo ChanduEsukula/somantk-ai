@@ -1,0 +1,137 @@
+{
+  "shard": "nearmiss-artifacts-00001.tar",
+  "runs": [
+    {
+      "shard_stem": "0851b7a332077a4fc0e2_01021d3989e38beb3395_run_10_seed_213384163",
+      "canonical_run_id": "01021d3989e38beb3395_run_10_seed_213384163",
+      "matched_in_runs_parquet": true,
+      "n_cameras_found": 10,
+      "frames_per_camera": {
+        "ceiling_00": 300,
+        "ceiling_01": 300,
+        "ceiling_02": 300,
+        "ceiling_03": 300,
+        "ceiling_04": 300,
+        "eye_00": 300,
+        "eye_01": 300,
+        "eye_02": 300,
+        "eye_03": 300,
+        "eye_04": 300
+      },
+      "all_cameras_synchronized": true,
+      "meters_per_scene_unit": 1.0,
+      "resolution_wh": [
+        1920,
+        1080
+      ],
+      "fps_assumed": 30.0,
+      "max_cross_camera_obb_center_diff_m": 0.012793,
+      "max_cross_camera_world_pos_diff_m": 0.053999,
+      "occlusion_ratio_populated": false,
+      "forklift_prim_path": "/World/Robots/forklift/Forklift",
+      "human_prim_path": "/World/Characters/Worker/Worker_0/ManRoot/female_adult_police_01",
+      "forklift_frames_present": 300,
+      "human_frames_present": 300,
+      "common_frames": 300,
+      "start_separation_m": 5.9725,
+      "min_separation_m": 1.3708,
+      "closest_approach_frame": 226,
+      "closest_approach_time_sec": 7.5333,
+      "end_separation_m": 3.8144,
+      "valid_horizon_frame_counts": {
+        "1s": 270,
+        "2s": 240,
+        "3s": 210
+      },
+      "source_regime": "oracle_simulator_3d"
+    },
+    {
+      "shard_stem": "40722caa0f2600ab6bef_0137e00c677a4118e887_run_2_seed_1276653305",
+      "canonical_run_id": "0137e00c677a4118e887_run_2_seed_1276653305",
+      "matched_in_runs_parquet": true,
+      "n_cameras_found": 10,
+      "frames_per_camera": {
+        "ceiling_00": 300,
+        "ceiling_01": 300,
+        "ceiling_02": 300,
+        "ceiling_03": 300,
+        "ceiling_04": 300,
+        "eye_00": 300,
+        "eye_01": 300,
+        "eye_02": 300,
+        "eye_03": 300,
+        "eye_04": 300
+      },
+      "all_cameras_synchronized": true,
+      "meters_per_scene_unit": 1.0,
+      "resolution_wh": [
+        1920,
+        1080
+      ],
+      "fps_assumed": 30.0,
+      "max_cross_camera_obb_center_diff_m": 0.018185,
+      "max_cross_camera_world_pos_diff_m": 0.061765,
+      "occlusion_ratio_populated": false,
+      "forklift_prim_path": "/World/Robots/forklift/Forklift",
+      "human_prim_path": "/World/Characters/Worker/Worker_0/female_adult_police_02/ManRoot/female_adult_police_02",
+      "forklift_frames_present": 300,
+      "human_frames_present": 300,
+      "common_frames": 300,
+      "start_separation_m": 5.0865,
+      "min_separation_m": 2.5052,
+      "closest_approach_frame": 105,
+      "closest_approach_time_sec": 3.5,
+      "end_separation_m": 6.4204,
+      "valid_horizon_frame_counts": {
+        "1s": 270,
+        "2s": 240,
+        "3s": 210
+      },
+      "source_regime": "oracle_simulator_3d"
+    },
+    {
+      "shard_stem": "c26853e0837dca932ef9_00f2bbb80d7badad0134_run_25_seed_750796930",
+      "canonical_run_id": "00f2bbb80d7badad0134_run_25_seed_750796930",
+      "matched_in_runs_parquet": true,
+      "n_cameras_found": 10,
+      "frames_per_camera": {
+        "ceiling_00": 300,
+        "ceiling_01": 300,
+        "ceiling_02": 300,
+        "ceiling_03": 300,
+        "ceiling_04": 300,
+        "eye_00": 300,
+        "eye_01": 300,
+        "eye_02": 300,
+        "eye_03": 300,
+        "eye_04": 300
+      },
+      "all_cameras_synchronized": true,
+      "meters_per_scene_unit": 1.0,
+      "resolution_wh": [
+        1920,
+        1080
+      ],
+      "fps_assumed": 30.0,
+      "max_cross_camera_obb_center_diff_m": 0.050423,
+      "max_cross_camera_world_pos_diff_m": 0.039765,
+      "occlusion_ratio_populated": false,
+      "forklift_prim_path": "/World/Robots/forklift/Forklift",
+      "human_prim_path": "/World/Characters/Worker/Worker_0/female_adult_police_01/ManRoot/female_adult_police_01",
+      "forklift_frames_present": 300,
+      "human_frames_present": 300,
+      "common_frames": 300,
+      "start_separation_m": 4.5639,
+      "min_separation_m": 2.0867,
+      "closest_approach_frame": 112,
+      "closest_approach_time_sec": 3.7333,
+      "end_separation_m": 3.3279,
+      "valid_horizon_frame_counts": {
+        "1s": 270,
+        "2s": 240,
+        "3s": 210
+      },
+      "source_regime": "oracle_simulator_3d"
+    }
+  ]
+}

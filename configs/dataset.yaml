@@ -1,0 +1,20 @@
+# Somantk AI Dataset Configuration
+# Phase 1A: Metadata-only download with pinned revision and provenance tracking.
+
+repo_id: "nvidia/PhysicalAI-WorldModel-Synthetic-Warehouse-Operations-Scenes"
+repo_type: "dataset"
+revision: "d5b88d3abcf659f304a107f4336b71b4e2159133"
+
+metadata_files:
+  runs: "metadata/runs.parquet"
+  clips: "metadata/clips.parquet"
+
+local_paths:
+  raw_metadata_dir: "raw/metadata"
+  provenance_file: "manifests/dataset_provenance.json"
+  audit_json_path: "reports/dataset_audit_report.json"
+  audit_markdown_path: "docs/dataset_audit_report.md"
+
+safety:
+  allow_video_shards: false
+  max_unapproved_download_mb: 100

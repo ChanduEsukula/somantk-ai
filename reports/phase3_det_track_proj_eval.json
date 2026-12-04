@@ -1,0 +1,158 @@
+[
+  {
+    "evaluation": {
+      "clip_name": "0851b7a332077a4fc0e2_01021d3989e38beb3395_run_10_seed_213384163.ceiling_00.rgb.mp4",
+      "total_frames": 300,
+      "iou_threshold": 0.5,
+      "detection_by_class": {
+        "forklift": {
+          "class_name": "forklift",
+          "gt_count": 300,
+          "pred_count": 367,
+          "true_positives": 294,
+          "false_positives": 73,
+          "false_negatives": 6,
+          "duplicate_detections": 0,
+          "precision": 0.8011,
+          "recall": 0.98,
+          "f1": 0.8816,
+          "mean_iou": 0.9324
+        },
+        "person": {
+          "class_name": "person",
+          "gt_count": 300,
+          "pred_count": 274,
+          "true_positives": 253,
+          "false_positives": 21,
+          "false_negatives": 47,
+          "duplicate_detections": 3,
+          "precision": 0.9234,
+          "recall": 0.8433,
+          "f1": 0.8815,
+          "mean_iou": 0.8915
+        }
+      },
+      "tracking": {
+        "gt_objects": 2,
+        "gt_observations": 600,
+        "matched_observations": 542,
+        "unique_track_ids_matched": 3,
+        "id_switches": 1,
+        "fragmentations": 8,
+        "tracking_coverage": 0.9033,
+        "avg_tracks_per_gt_object": 1.5
+      }
+    },
+    "ground_plane_projection": {
+      "roundtrip_max_err_m": 0.0,
+      "person_median_pos_err_m": 0.198,
+      "forklift_median_pos_err_m": 1.588,
+      "pairwise_sep_mae_m": 1.244,
+      "pairwise_sep_median_err_m": 1.032
+    }
+  },
+  {
+    "evaluation": {
+      "clip_name": "40722caa0f2600ab6bef_0137e00c677a4118e887_run_2_seed_1276653305.ceiling_00.rgb.mp4",
+      "total_frames": 300,
+      "iou_threshold": 0.5,
+      "detection_by_class": {
+        "forklift": {
+          "class_name": "forklift",
+          "gt_count": 300,
+          "pred_count": 346,
+          "true_positives": 292,
+          "false_positives": 54,
+          "false_negatives": 8,
+          "duplicate_detections": 0,
+          "precision": 0.8439,
+          "recall": 0.9733,
+          "f1": 0.904,
+          "mean_iou": 0.8444
+        },
+        "person": {
+          "class_name": "person",
+          "gt_count": 300,
+          "pred_count": 291,
+          "true_positives": 290,
+          "false_positives": 1,
+          "false_negatives": 10,
+          "duplicate_detections": 0,
+          "precision": 0.9966,
+          "recall": 0.9667,
+          "f1": 0.9814,
+          "mean_iou": 0.9447
+        }
+      },
+      "tracking": {
+        "gt_objects": 2,
+        "gt_observations": 600,
+        "matched_observations": 575,
+        "unique_track_ids_matched": 2,
+        "id_switches": 0,
+        "fragmentations": 0,
+        "tracking_coverage": 0.9583,
+        "avg_tracks_per_gt_object": 1.0
+      }
+    },
+    "ground_plane_projection": {
+      "roundtrip_max_err_m": 0.0,
+      "person_median_pos_err_m": 0.176,
+      "forklift_median_pos_err_m": 1.076,
+      "pairwise_sep_mae_m": 0.689,
+      "pairwise_sep_median_err_m": 0.693
+    }
+  },
+  {
+    "evaluation": {
+      "clip_name": "c26853e0837dca932ef9_00f2bbb80d7badad0134_run_25_seed_750796930.eye_00.rgb.mp4",
+      "total_frames": 300,
+      "iou_threshold": 0.5,
+      "detection_by_class": {
+        "forklift": {
+          "class_name": "forklift",
+          "gt_count": 300,
+          "pred_count": 285,
+          "true_positives": 160,
+          "false_positives": 125,
+          "false_negatives": 140,
+          "duplicate_detections": 0,
+          "precision": 0.5614,
+          "recall": 0.5333,
+          "f1": 0.547,
+          "mean_iou": 0.7202
+        },
+        "person": {
+          "class_name": "person",
+          "gt_count": 259,
+          "pred_count": 242,
+          "true_positives": 206,
+          "false_positives": 36,
+          "false_negatives": 53,
+          "duplicate_detections": 5,
+          "precision": 0.8512,
+          "recall": 0.7954,
+          "f1": 0.8224,
+          "mean_iou": 0.9051
+        }
+      },
+      "tracking": {
+        "gt_objects": 2,
+        "gt_observations": 559,
+        "matched_observations": 399,
+        "unique_track_ids_matched": 6,
+        "id_switches": 5,
+        "fragmentations": 12,
+        "tracking_coverage": 0.7138,
+        "avg_tracks_per_gt_object": 3.0
+      }
+    },
+    "ground_plane_projection": {
+      "roundtrip_max_err_m": 0.0,
+      "person_median_pos_err_m": 0.278,
+      "forklift_median_pos_err_m": 0.662,
+      "pairwise_sep_mae_m": 1.656,
+      "pairwise_sep_median_err_m": 0.636
+    }
+  }
+]

@@ -1,0 +1,23 @@
+{
+  "remote_url": "https://huggingface.co/datasets/nvidia/PhysicalAI-WorldModel-Synthetic-Warehouse-Operations-Scenes/resolve/d5b88d3abcf659f304a107f4336b71b4e2159133/artifacts/forklift_human_nearmiss/nearmiss-artifacts-00001.tar",
+  "resolved_host": "us.aws.cdn.hf.co",
+  "archive_total_bytes": 4890439680,
+  "accept_ranges": true,
+  "is_uncompressed_ustar": true,
+  "budget_limit_bytes": 524288000,
+  "network_bytes_transferred": 96980469,
+  "selected_payload_bytes": 96810280,
+  "peak_local_bytes": 96810280,
+  "members_indexed": 276,
+  "members_extracted": 6,
+  "header_requests": 367,
+  "payload_requests": 6,
+  "extracted_files": [
+    "raw/phase2_clips/c26853e0837dca932ef9_00f2bbb80d7badad0134_run_25_seed_750796930.ceiling_00.rgb.mp4",
+    "raw/phase2_clips/c26853e0837dca932ef9_00f2bbb80d7badad0134_run_25_seed_750796930.eye_00.rgb.mp4",
+    "raw/phase2_clips/0851b7a332077a4fc0e2_01021d3989e38beb3395_run_10_seed_213384163.ceiling_00.rgb.mp4",
+    "raw/phase2_clips/0851b7a332077a4fc0e2_01021d3989e38beb3395_run_10_seed_213384163.eye_00.rgb.mp4",
+    "raw/phase2_clips/40722caa0f2600ab6bef_0137e00c677a4118e887_run_2_seed_1276653305.ceiling_00.rgb.mp4",
+    "raw/phase2_clips/40722caa0f2600ab6bef_0137e00c677a4118e887_run_2_seed_1276653305.eye_00.rgb.mp4"
+  ]
+}

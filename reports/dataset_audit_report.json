@@ -1,0 +1,296 @@
+{
+  "generated_at_utc": "2026-12-04T18:04:32.028024+00:00",
+  "repo_id": "nvidia/PhysicalAI-WorldModel-Synthetic-Warehouse-Operations-Scenes",
+  "pinned_revision": "d5b88d3abcf659f304a107f4336b71b4e2159133",
+  "provenance_loaded": true,
+  "schema_validation": {
+    "valid": true,
+    "runs_row_count": 29195,
+    "clips_row_count": 122967,
+    "runs_columns": [
+      "run_id",
+      "scenario",
+      "hf_dir",
+      "source_kind",
+      "seed",
+      "n_cameras",
+      "total_bytes",
+      "source_run_s3",
+      "shard_name",
+      "shard_path_in_repo",
+      "clip_keys"
+    ],
+    "clips_columns": [
+      "clip_key",
+      "run_id",
+      "scenario",
+      "hf_dir",
+      "source_kind",
+      "seed",
+      "camera_alias",
+      "camera_source",
+      "source_rgb_s3",
+      "hash_filename",
+      "size",
+      "shard_name",
+      "shard_path_in_repo"
+    ],
+    "errors": [],
+    "warnings": [
+      "runs.parquet has 11768 rows with null seed (expected for legacy single-view extras; must be excluded from multi-view benchmark).",
+      "runs.parquet has 11768 rows with null source_run_s3."
+    ],
+    "null_counts_runs": {
+      "run_id": 0,
+      "scenario": 0,
+      "hf_dir": 0,
+      "source_kind": 0,
+      "seed": 11768,
+      "n_cameras": 0,
+      "total_bytes": 0,
+      "source_run_s3": 11768,
+      "shard_name": 0,
+      "shard_path_in_repo": 0,
+      "clip_keys": 0
+    },
+    "null_counts_clips": {
+      "clip_key": 0,
+      "run_id": 0,
+      "scenario": 0,
+      "hf_dir": 0,
+      "source_kind": 0,
+      "seed": 11768,
+      "camera_alias": 0,
+      "camera_source": 0,
+      "source_rgb_s3": 0,
+      "hash_filename": 0,
+      "size": 0,
+      "shard_name": 0,
+      "shard_path_in_repo": 0
+    },
+    "duplicate_run_ids": 0,
+    "duplicate_clip_keys": 0,
+    "orphan_clip_count": 0,
+    "missing_clips_run_count": 0,
+    "camera_count_mismatch_runs": 0,
+    "non_positive_size_clips": 0,
+    "duplicate_non_null_seeds": 0
+  },
+  "total_runs": 29195,
+  "total_clips": 122967,
+  "total_unique_rgb_shards": 459,
+  "total_rgb_bytes": 2411672996934,
+  "total_rgb_gib": 2246.046,
+  "total_rgb_tib": 2.1934,
+  "clip_size_mib_stats": {
+    "min": 0.056,
+    "median": 15.551,
+    "mean": 18.704,
+    "p95": 24.28,
+    "max": 216.207
+  },
+  "run_size_mib_stats": {
+    "min": 0.085,
+    "median": 72.177,
+    "mean": 78.779,
+    "p95": 206.531,
+    "max": 218.026
+  },
+  "source_kind_runs": {
+    "multi_camera_run": 17427,
+    "extras_single_view": 11768
+  },
+  "source_kind_clips": {
+    "multi_camera_run": 111199,
+    "extras_single_view": 11768
+  },
+  "camera_alias_counts": {
+    "cam_00": 18435,
+    "ceiling_00": 10585,
+    "ceiling_03": 10562,
+    "ceiling_02": 10560,
+    "ceiling_04": 10552,
+    "ceiling_01": 10550,
+    "cam_01": 6674,
+    "cam_02": 6673,
+    "cam_03": 6672,
+    "cam_05": 6669,
+    "cam_04": 6666,
+    "cam_06": 2572,
+    "cam_09": 2572,
+    "cam_08": 2565,
+    "cam_07": 2564,
+    "eye_01": 1623,
+    "eye_03": 1622,
+    "eye_00": 1619,
+    "eye_04": 1617,
+    "eye_02": 1615
+  },
+  "scenarios": [
+    {
+      "scenario": "box_pickup",
+      "hf_dir": "warehouse_box_pickup",
+      "runs": 2601,
+      "clips": 25677,
+      "unique_rgb_shards": 107,
+      "rgb_bytes": 557992484609,
+      "rgb_gib": 519.671,
+      "mean_cameras_per_run": 9.872,
+      "source_kind_runs": {
+        "multi_camera_run": 2601
+      },
+      "source_kind_clips": {
+        "multi_camera_run": 25677
+      }
+    },
+    {
+      "scenario": "fire",
+      "hf_dir": "warehouse_fire",
+      "runs": 9064,
+      "clips": 44734,
+      "unique_rgb_shards": 125,
+      "rgb_bytes": 664174264214,
+      "rgb_gib": 618.56,
+      "mean_cameras_per_run": 4.935,
+      "source_kind_runs": {
+        "multi_camera_run": 9064
+      },
+      "source_kind_clips": {
+        "multi_camera_run": 44734
+      }
+    },
+    {
+      "scenario": "forklift_collision",
+      "hf_dir": "forklift_shelf_collision",
+      "runs": 4120,
+      "clips": 24617,
+      "unique_rgb_shards": 114,
+      "rgb_bytes": 599968794829,
+      "rgb_gib": 558.764,
+      "mean_cameras_per_run": 5.975,
+      "source_kind_runs": {
+        "multi_camera_run": 4120
+      },
+      "source_kind_clips": {
+        "multi_camera_run": 24617
+      }
+    },
+    {
+      "scenario": "nearmiss",
+      "hf_dir": "forklift_human_nearmiss",
+      "runs": 13410,
+      "clips": 27939,
+      "unique_rgb_shards": 113,
+      "rgb_bytes": 589537453282,
+      "rgb_gib": 549.05,
+      "mean_cameras_per_run": 2.083,
+      "source_kind_runs": {
+        "extras_single_view": 11768,
+        "multi_camera_run": 1642
+      },
+      "source_kind_clips": {
+        "multi_camera_run": 16171,
+        "extras_single_view": 11768
+      }
+    }
+  ],
+  "target_benchmark": {
+    "target_scenario": "nearmiss",
+    "target_hf_dir": "forklift_human_nearmiss",
+    "excluded_source_kinds": [
+      "extras_single_view"
+    ],
+    "total_runs_raw": 13410,
+    "excluded_legacy_runs": 11768,
+    "excluded_legacy_clips": 11768,
+    "clean_multi_camera_runs": 1642,
+    "clean_multi_camera_clips": 16171,
+    "clean_full_rig_runs": 1566,
+    "max_cameras_per_run": 10,
+    "clean_partial_rig_runs": 76,
+    "clean_unique_rgb_shards": 51,
+    "clean_rgb_gib": 247.495,
+    "excluded_legacy_rgb_gib": 301.554,
+    "clean_camera_alias_counts": {
+      "eye_01": 1623,
+      "eye_03": 1622,
+      "ceiling_04": 1621,
+      "ceiling_00": 1619,
+      "eye_00": 1619,
+      "eye_04": 1617,
+      "eye_02": 1615,
+      "ceiling_03": 1614,
+      "ceiling_01": 1612,
+      "ceiling_02": 1609
+    },
+    "clean_camera_count_histogram": {
+      "10": 1566,
+      "9": 22,
+      "8": 16,
+      "7": 11,
+      "6": 3,
+      "5": 9,
+      "4": 7,
+      "3": 3,
+      "2": 3,
+      "1": 2
+    },
+    "projected_splits_by_run": {
+      "train": 1149,
+      "val": 246,
+      "test": 247
+    },
+    "storage_tier_estimates": [
+      {
+        "tier_name": "macbook_dev_pilot",
+        "budget_gib": 5.0,
+        "estimated_complete_runs": 33,
+        "estimated_clips": 325,
+        "estimated_rgb_shards": 1,
+        "mean_run_mib": 154.35
+      },
+      {
+        "tier_name": "colab_benchmark_subset",
+        "budget_gib": 25.0,
+        "estimated_complete_runs": 165,
+        "estimated_clips": 1625,
+        "estimated_rgb_shards": 5,
+        "mean_run_mib": 154.35
+      },
+      {
+        "tier_name": "extended_multi_scenario",
+        "budget_gib": 100.0,
+        "estimated_complete_runs": 663,
+        "estimated_clips": 6529,
+        "estimated_rgb_shards": 21,
+        "mean_run_mib": 154.35
+      }
+    ]
+  },
+  "annotation_findings": {
+    "parquet_has_event_timestamps": false,
+    "parquet_has_negative_flag": false,
+    "official_readme_clip_fps": 30,
+    "official_readme_resolution": "1920x1080",
+    "official_readme_clip_lengths_sec": {
+      "nearmiss": 10,
+      "fire": 10,
+      "forklift_collision": 15,
+      "box_pickup": 15
+    },
+    "official_readme_total_storage_tib": {
+      "rgb_tier_tib": 2.24,
+      "artifacts_tier_tib": 16.33,
+      "combined_tib": 18.57
+    },
+    "official_readme_nearmiss_artifacts_tib": 2.46,
+    "official_readme_nearmiss_artifact_shards": 547,
+    "readme_schema_discrepancy": "Official README example filters `clips.scenario == 'forklift_human_nearmiss'`, whereas actual Parquet columns store `scenario == 'nearmiss'` and `hf_dir == 'forklift_human_nearmiss'`.",
+    "research_blockers": [
+      "No exact event timestamp (t_event / closest-approach frame) in runs.parquet or clips.parquet. Phase 1B must inspect a single approved shard's meta.json and artifacts/object_detection.jsonl to check whether t_event is stored or must be deterministically derived from 3D world-space forklift-human bounding-box distance.",
+      "Every staged nearmiss run is guaranteed to contain a near-miss or direct-contact event per official README; no dedicated 'safe forklift-passes-human' negative runs are indexed in Parquet. Using box_pickup (worker only, no forklift) directly as negatives risks trivial forklift-presence shortcut learning.",
+      "87.8% of raw nearmiss runs (11,768 / 13,410) are extras_single_view records with null seed, null source_run_s3, and a single cam_00 view; these must be excluded from the initial multi-view benchmark.",
+      "Full RGB tier is ~2.19 TiB (2.24 TiB with tar overhead) and artifacts tier is ~16.33 TiB; local MacBook Air development requires strict shard budgeting or WebDataset streaming on Google Colab."
+    ]
+  }
+}
