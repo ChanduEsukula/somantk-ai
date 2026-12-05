@@ -23,9 +23,11 @@ COPY src ./src
 COPY configs ./configs
 
 RUN pip install --upgrade pip \
-    && pip install -e ".[ml]" \
+    && pip install -e ".[ml,api]" \
     && pip install ultralytics scipy httpx
 
-# Default entrypoint runs the Somantk CLI; override in ECS/EC2/Batch for S3 input/output
+EXPOSE 8000
+
+# Default entrypoint runs the single-container FastAPI web application on port 8000
 ENTRYPOINT ["somantk"]
-CMD ["--help"]
+CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]

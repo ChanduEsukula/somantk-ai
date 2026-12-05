@@ -217,6 +217,18 @@ def _cmd_run_video(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    uvicorn.run(
+        "somantk.demo.api:app",
+        host=args.host,
+        port=int(args.port),
+        reload=bool(args.reload),
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the Somantk AI CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -362,6 +374,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_vid.add_argument("--max-frames", type=int, default=None, help="Optional frame cap.")
     p_vid.add_argument("--summary-out", default=None, help="Optional JSON summary output path.")
     p_vid.set_defaults(func=_cmd_run_video)
+
+    p_srv = sub.add_parser(
+        "serve",
+        help="Launch the local Somantk AI FastAPI Physical AI dashboard.",
+    )
+    p_srv.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1).")
+    p_srv.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000).")
+    p_srv.add_argument("--reload", action="store_true", help="Enable Uvicorn auto-reload.")
+    p_srv.set_defaults(func=_cmd_serve)
 
     return parser
 

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Somantk AI — Physical Interaction Forecasting</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>Somantk AI</h1>
+        <p class="subtitle">Physical Interaction Forecasting &amp; Warehouse Hazard Prototype</p>
+      </div>
+    </div>
+    <div class="status-pills">
+      <span id="device-pill" class="pill">Compute: Checking...</span>
+      <span id="h264-pill" class="pill">H.264: Checking...</span>
+      <span class="pill pill-warn">Engineering Prototype · Heuristic Risk Only</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left Control Rail -->
+    <aside class="panel controls-panel">
+      <h2>1. Video Input</h2>
+      <div class="tabs">
+        <button id="tab-sample" class="tab active" type="button">Built-in Samples</button>
+        <button id="tab-upload" class="tab" type="button">Upload MP4</button>
+      </div>
+
+      <div id="pane-sample" class="pane">
+        <label class="field-label" for="sample-select">NVIDIA Warehouse Clip</label>
+        <select id="sample-select" class="input"></select>
+        <div id="sample-meta" class="meta-box">Loading local samples...</div>
+      </div>
+
+      <div id="pane-upload" class="pane hidden">
+        <label class="field-label" for="video-file">Warehouse Video (.mp4, max 100 MiB)</label>
+        <input id="video-file" type="file" accept=".mp4,.mov,.avi,.mkv" class="input" />
+        <label class="field-label" for="cal-file">Optional Camera Calibration (camera_params.jsonl)</label>
+        <input id="cal-file" type="file" accept=".jsonl" class="input" />
+      </div>
+
+      <h2>2. Forecasting Mode</h2>
+      <label class="field-label" for="mode-select">Coordinate Frame</label>
+      <select id="mode-select" class="input">
+        <option value="auto">Auto (Calibrated z=0 if available, else 2D)</option>
+        <option value="calibrated">Calibrated Ground-Plane z=0 (meters)</option>
+        <option value="uncalibrated">Uncalibrated 2D Image-Space (px-scale)</option>
+      </select>
+
+      <label class="field-label" for="max-frames">Frame Limit (30 fps)</label>
+      <input id="max-frames" type="number" min="30" max="900" value="300" class="input" />
+
+      <button id="run-btn" class="btn-primary" type="button">Run Physical Risk Analysis</button>
+      <div id="run-status" class="status-text">Ready. Select a sample or upload an MP4.</div>
+
+      <div class="disclaimer-card">
+        <h3>Engineering Limitations</h3>
+        <ul>
+          <li><strong>Prototype only:</strong> Not a certified industrial safety system.</li>
+          <li><strong>Heuristic risk:</strong> LOW/MEDIUM/HIGH tiers are deterministic constant-velocity heuristics, not calibrated probabilities.</li>
+          <li><strong>Calibration note:</strong> Calibrated <code>z=0</code> values estimate ground-plane center separation (not boundary clearance; forklift chassis projection offset ~0.7–1.6m).</li>
+          <li><strong>Domain shift:</strong> Constant-velocity assumes short-horizon linear inertia and degrades on sudden turns or eye-level occlusion.</li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- Main Visualization Stage -->
+    <section class="stage">
+      <!-- KPI Strip -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">Peak Heuristic Risk</span>
+          <span id="kpi-risk" class="kpi-value badge-neutral">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Min Est. TTCA</span>
+          <span id="kpi-ttca" class="kpi-value">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Coordinate Mode</span>
+          <span id="kpi-mode" class="kpi-value small">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Inference / Throughput</span>
+          <span id="kpi-fps" class="kpi-value small">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Tracks / Quality</span>
+          <span id="kpi-tracks" class="kpi-value small">—</span>
+        </div>
+      </div>
+
+      <!-- Video Player Card -->
+      <div class="panel video-panel">
+        <div class="panel-header">
+          <h2>Annotated Video Output (1–3s Constant-Velocity Forecast)</h2>
+          <div class="actions">
+            <a id="dl-video" class="btn-secondary disabled" download>Download MP4</a>
+            <a id="dl-report" class="btn-secondary disabled" download>Download JSON</a>
+          </div>
+        </div>
+        <div class="video-wrap">
+          <video id="video-player" controls playsinline></video>
+          <div id="video-placeholder" class="placeholder">
+            Run an analysis to inspect bounding boxes, persistent ByteTrack IDs, historical trails, 1–3s predicted trajectories, and TTCA overlays.
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Risk Timeline -->
+      <div class="panel">
+        <div class="panel-header">
+          <h2>Heuristic Risk Timeline (Click to Seek Video)</h2>
+          <span id="timeline-legend" class="legend">
+            <i class="dot low"></i>LOW
+            <i class="dot med"></i>MEDIUM
+            <i class="dot high"></i>HIGH
+          </span>
+        </div>
+        <canvas id="timeline-canvas" width="960" height="150"></canvas>
+        <div id="active-explanation" class="active-explanation">
+          Select a clip and run analysis to inspect frame-by-frame risk reasoning.
+        </div>
+      </div>
+
+      <!-- Explainable Warning Feed -->
+      <div class="panel">
+        <div class="panel-header">
+          <h2>Explainable Risk Warnings &amp; Data-Quality Log</h2>
+          <span id="alert-count" class="pill">0 events</span>
+        </div>
+        <div id="alerts-list" class="alerts-list">
+          <p class="muted">No analysis executed yet.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
