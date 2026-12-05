@@ -13,15 +13,17 @@ Somantk AI is an open-source Physical AI research and video-intelligence platfor
 
 ## Run in Google Colab
 
-All five self-contained notebooks reuse `src/somantk/` directly, support NVIDIA T4 / L4 / A100 GPUs (with CPU fallback), and persist artifacts to Google Drive. See [COLAB_GUIDE.md](COLAB_GUIDE.md) for setup details.
+All seven self-contained notebooks reuse `src/somantk/` directly, support NVIDIA T4 / L4 / A100 GPUs (with CPU fallback), and persist artifacts to Google Drive. See [COLAB_GUIDE.md](COLAB_GUIDE.md) for setup details.
 
 | # | Notebook | Focus | Launch |
 |---|---|---|---|
 | **01** | `01_dataset_acquisition.ipynb` | Pinned metadata + HTTP Range selective MP4/JSONL extraction + playback | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/01_dataset_acquisition.ipynb) |
 | **02** | `02_perception_and_tracking.ipynb` | CUDA verification + YOLO-World open-vocab detection + ByteTrack + FPS benchmark | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/02_perception_and_tracking.ipynb) |
 | **03** | `03_physical_motion_forecasting.ipynb` | Camera calibration (`z=0` ray projection) + constant-velocity TTCA & risk | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/03_physical_motion_forecasting.ipynb) |
-| **04** | `04_gru_training_and_evaluation.ipynb` | 30-run run-grouped benchmark + 51.5K-param residual GRU vs. Constant-Velocity | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/04_gru_training_and_evaluation.ipynb) |
+| **04** | `04_gru_training_and_evaluation.ipynb` | Scaled GRU architecture ablation (`h=16/32/64`) & nested scaling curve | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/04_gru_training_and_evaluation.ipynb) |
 | **05** | `05_end_to_end_collision_prediction.ipynb` | Upload/select MP4 → detect → track → ground-plane GRU vs. CV → annotated MP4 | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/05_end_to_end_collision_prediction.ipynb) |
+| **06** | `06_cv_transfer_learning_yolo.ipynb` | **Pipeline A:** Frame sampling, YOLO export, frozen-backbone vs. full fine-tuning (`human` + `forklift`) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/06_cv_transfer_learning_yolo.ipynb) |
+| **07** | `07_trajectory_forecasting_mlp_lstm_gru.ipynb` | **Pipeline B:** Trajectory curation, Stationary vs. CV vs. Residual MLP / LSTM / GRU comparison | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ChanduEsukula/somantk-ai/blob/main/notebooks/colab/07_trajectory_forecasting_mlp_lstm_gru.ipynb) |
 
 ---
 
